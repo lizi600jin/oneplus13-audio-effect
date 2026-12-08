@@ -1,0 +1,635 @@
+#!/system/bin/sh
+# ==============================================================================
+# spkeq —— 一加13 扬声器音效 v2.0 统一控制接口（供 WebUI / action.sh / 终端调用）
+# ==============================================================================
+MODDIR="${0%/*}"
+case "$MODDIR" in
+  */bin) MODDIR="${MODDIR%/bin}" ;;
+esac
+D="/data/adb/spk-eq"
+EC="$D/engine.conf"
+CONF="$D/conf"
+SLOTS_DIR="$D/slots"
+SLOTS_IDX="$SLOTS_DIR/index"
+APP_RULES="$D/app_rules.conf"
+APPS_CACHE="$D/apps_cache.json"
+MAX_SLOTS=16
+MBC="$D/mbc"
+LIM="$D/limiter"
+OFF="$D/off"
+ALLDEV="$D/all_devices"
+STATUS="$D/status.json"
+LOG="$D/service.log"
+TAB="$(printf '\t')"
+mkdir -p "$D"
+
+eq_pids() {
+  grep -la '^app_process' /proc/[0-9]*/cmdline 2>/dev/null \
+    | xargs -r grep -la 'DynEqService' 2>/dev/null \
+    | while read -r f; do
+        p="${f#/proc/}"; echo "${p%/cmdline}"
+      done
+}
+
+write_default_engine_conf() {
+  cat > "$EC" <<'EOF'
+# 一加13 扬声器音效 v2.0 引擎配置（修改后 1 秒内无爆音热生效）
+# 预设: k1_evo(K1进化) | bass(澎湃低音) | balanced(均衡自然) | punch(高能饱满) | vocal(清澈人声) | custom | slot:s<N>
+preset=k1_evo
+
+# 软推力（纯 DSP 动态密度）: 0=原汁保守 | 1=标准软推力(默认) | 2=强效软推力
+drive=1
+
+# 5段软拐点多段压缩 MBC（分离度+软推力+动态去齿音）: 1=开 | 0=关
+mbc=1
+
+# ISO-226 音量自适应（低音量等响度补厚 + 高音量防削波/防冲程失真）: 1=开 | 0=关
+vol_adapt=1
+
+# 双扬物理差异独立补偿（上扬1012 f0=758Hz / 下扬1115E f0=714Hz）+ 跟随屏幕旋转: 1=开 | 0=关
+asym=1
+
+# 次声高通截止频率 Hz（切掉微扬声器发不出的超低频，释放功放与振膜余量）: 0=关 | 60..180(默认115)
+hpf_hz=115
+
+# FFT 帧长 ms（频率分辨率）: 10(93.75Hz低延迟) | 20(46.88Hz推荐) | 40(23.44Hz极致解析)
+frame_ms=20
+
+# 硬件 PA 推力（AW88461 reg 0x05 + 电压/错误看门狗）: 0=原厂关闭(默认) | 1=+1.5dB | 2=+2.25dB | 3=+3.0dB上限
+pa_drive=0
+
+# custom 模式下是否对 conf 做 64 段单调样条平滑: 1=开 | 0=原版硬台阶
+smooth_custom=1
+
+# 应用专属音效自动切换（按当前发声应用匹配 app_rules.conf）: 1=开 | 0=关
+app_auto=1
+
+# 三频实时微调偏移（-6.0 .. +6.0 dB）
+bass_trim=0.0
+mid_trim=0.0
+treble_trim=0.0
+
+# 限幅器阈值: auto=音量自适应RMS防削波(推荐) | -99=关闭 | 数值(如 -6.0)
+limiter=auto
+EOF
+  chmod 644 "$EC"
+}
+
+ensure_engine_conf() {
+  [ -f "$EC" ] || write_default_engine_conf
+}
+
+start_service() {
+  [ -n "$(eq_pids)" ] && return 0
+  ensure_engine_conf
+  cd "$D" 2>/dev/null || return 1
+  nohup sh -c "CLASSPATH=$MODDIR/spk-eq.dex app_process /system/bin DynEqService" \
+    > /data/local/tmp/spkeq.out 2>&1 < /dev/null &
+  i=0
+  while [ $i -lt 10 ]; do
+    sleep 0.3 2>/dev/null || sleep 1
+    [ -n "$(eq_pids)" ] && return 0
+    i=$((i + 1))
+  done
+  [ -n "$(eq_pids)" ]
+}
+
+stop_service() {
+  for round in 1 2 3; do
+    pids=$(eq_pids)
+    [ -z "$pids" ] && break
+    for p in $pids; do
+      kill "$p" 2>/dev/null
+    done
+    sleep 0.5 2>/dev/null || sleep 1
+    pids=$(eq_pids)
+    [ -z "$pids" ] && break
+    for p in $pids; do
+      kill -9 "$p" 2>/dev/null
+    done
+  done
+}
+
+json_escape_str() {
+  printf '%s' "$1" | awk '
+    BEGIN { ORS=""; printf "\"" }
+    {
+      gsub(/\\/, "\\\\")
+      gsub(/"/, "\\\"")
+      gsub(/\r/, "")
+      gsub(/\t/, "\\t")
+      if (NR > 1) printf "\\n"
+      printf "%s", $0
+    }
+    END { printf "\"" }
+  '
+}
+
+json_escape_file() {
+  if [ ! -f "$1" ]; then
+    printf '""'
+    return
+  fi
+  # 用 awk 安全转义为 JSON 字符串
+  awk '
+    BEGIN { ORS=""; printf "\"" }
+    {
+      gsub(/\\/, "\\\\")
+      gsub(/"/, "\\\"")
+      gsub(/\r/, "")
+      gsub(/\t/, "\\t")
+      if (NR > 1) printf "\\n"
+      printf "%s", $0
+    }
+    END { printf "\"" }
+  ' "$1"
+}
+
+is_valid_slot_id() {
+  echo "$1" | grep -Eq '^s[0-9]+$'
+}
+
+is_valid_preset_val() {
+  case "$1" in
+    k1_evo|bass|balanced|punch|vocal|custom) return 0 ;;
+    slot:*)
+      is_valid_slot_id "${1#slot:}"
+      return $? ;;
+    *) return 1 ;;
+  esac
+}
+
+is_valid_pkg() {
+  echo "$1" | grep -Eq '^[a-zA-Z0-9._]+$' || return 1
+  case "$1" in
+    *..*|.*|*.) return 1 ;;
+  esac
+  return 0
+}
+
+decode_label_b64() {
+  [ -n "$1" ] || return 0
+  raw=$(printf '%s' "$1" | base64 -d 2>/dev/null) || return 1
+  clean=$(printf '%s' "$raw" | tr '\r\n\t' '   ' | sed 's/^ *//;s/ *$//')
+  # 限制长度（UTF-8 <= 120 字节，避免半截多字节字符）
+  bytes=$(printf '%s' "$clean" | wc -c | tr -d ' ')
+  if [ "${bytes:-0}" -gt 120 ]; then
+    return 2
+  fi
+  printf '%s' "$clean"
+}
+
+slot_exists() {
+  [ -f "$SLOTS_IDX" ] || return 1
+  awk -F '\t' -v id="$1" '$1 == id { found=1; exit } END { exit(found ? 0 : 1) }' "$SLOTS_IDX"
+}
+
+cmd_slot_create() {
+  name_b64="$1"
+  conf_b64="$2"
+  mkdir -p "$SLOTS_DIR"
+  count=0
+  if [ -f "$SLOTS_IDX" ]; then
+    count=$(awk -F '\t' '$1 ~ /^s[0-9]+$/ { c++ } END { print c+0 }' "$SLOTS_IDX")
+  fi
+  if [ "$count" -ge "$MAX_SLOTS" ]; then
+    echo "ERR max slots ($MAX_SLOTS) reached"
+    return 1
+  fi
+
+  max_id=0
+  if [ -f "$SLOTS_IDX" ]; then
+    max_id=$(awk -F '\t' '$1 ~ /^s[0-9]+$/ { n=substr($1,2)+0; if (n>m) m=n } END { print m+0 }' "$SLOTS_IDX")
+  fi
+  for f in "$SLOTS_DIR"/s*.conf; do
+    [ -e "$f" ] || continue
+    bn="${f##*/}"
+    bn="${bn%.conf}"
+    if is_valid_slot_id "$bn"; then
+      num="${bn#s}"
+      [ "$num" -gt "$max_id" ] && max_id="$num"
+    fi
+  done
+  next_id="s$((max_id + 1))"
+
+  sname=""
+  if [ -n "$name_b64" ]; then
+    sname=$(decode_label_b64 "$name_b64") || { echo "ERR invalid name"; return 1; }
+  fi
+  [ -n "$sname" ] || sname="自定义 $((max_id + 1))"
+
+  cfile="$SLOTS_DIR/$next_id.conf"
+  ctmp="$cfile.tmp.$$"
+  if [ -n "$conf_b64" ]; then
+    printf '%s' "$conf_b64" | base64 -d > "$ctmp" 2>/dev/null || { rm -f "$ctmp"; echo "ERR base64 decode conf"; return 1; }
+  else
+    : > "$ctmp"
+  fi
+  chmod 644 "$ctmp" && mv -f "$ctmp" "$cfile"
+
+  itmp="$SLOTS_IDX.tmp.$$"
+  if [ -f "$SLOTS_IDX" ]; then
+    cp "$SLOTS_IDX" "$itmp"
+  else
+    : > "$itmp"
+  fi
+  printf '%s\t%s\n' "$next_id" "$sname" >> "$itmp"
+  chmod 644 "$itmp" && mv -f "$itmp" "$SLOTS_IDX"
+
+  set_kv preset "slot:$next_id" >/dev/null || return 1
+  echo "OK $next_id"
+}
+
+cmd_slot_rename() {
+  sid="$1"
+  name_b64="$2"
+  is_valid_slot_id "$sid" || { echo "ERR invalid slot id"; return 1; }
+  slot_exists "$sid" || { echo "ERR slot not found"; return 1; }
+  [ -n "$name_b64" ] || { echo "ERR empty name"; return 1; }
+  sname=$(decode_label_b64 "$name_b64") || { echo "ERR invalid name"; return 1; }
+  [ -n "$sname" ] || { echo "ERR empty name"; return 1; }
+
+  itmp="$SLOTS_IDX.tmp.$$"
+  NEW_NAME="$sname" awk -F '\t' -v OFS='\t' -v id="$sid" '
+    $1 == id { print id, ENVIRON["NEW_NAME"]; next }
+    { print }
+  ' "$SLOTS_IDX" > "$itmp" && chmod 644 "$itmp" && mv -f "$itmp" "$SLOTS_IDX"
+  echo "OK $sid"
+}
+
+cmd_slot_save() {
+  sid="$1"
+  conf_b64="$2"
+  is_valid_slot_id "$sid" || { echo "ERR invalid slot id"; return 1; }
+  [ -n "$conf_b64" ] || { echo "ERR empty payload"; return 1; }
+  cfile="$SLOTS_DIR/$sid.conf"
+  if ! slot_exists "$sid" && [ ! -f "$cfile" ]; then
+    echo "ERR slot not found"
+    return 1
+  fi
+  mkdir -p "$SLOTS_DIR"
+  ctmp="$cfile.tmp.$$"
+  printf '%s' "$conf_b64" | base64 -d > "$ctmp" 2>/dev/null || { rm -f "$ctmp"; echo "ERR base64 decode"; return 1; }
+  chmod 644 "$ctmp" && mv -f "$ctmp" "$cfile"
+  echo "OK $sid"
+}
+
+cmd_slot_delete() {
+  sid="$1"
+  is_valid_slot_id "$sid" || { echo "ERR invalid slot id"; return 1; }
+  rm -f "$SLOTS_DIR/$sid.conf"
+  if [ -f "$SLOTS_IDX" ]; then
+    itmp="$SLOTS_IDX.tmp.$$"
+    awk -F '\t' -v id="$sid" '$1 != id && NF > 0 { print }' "$SLOTS_IDX" > "$itmp" \
+      && chmod 644 "$itmp" && mv -f "$itmp" "$SLOTS_IDX"
+  fi
+  # 若当前全局预设指向该槽位，自动回退到 k1_evo
+  ensure_engine_conf
+  cur_preset=$(awk -F '=' '/^[[:space:]]*preset[[:space:]]*=/{ v=$2; gsub(/[[:space:]]/, "", v); print v }' "$EC" | tail -n 1)
+  if [ "$cur_preset" = "slot:$sid" ]; then
+    set_kv preset k1_evo >/dev/null
+  fi
+  # 清理指向该槽位的应用规则
+  if [ -f "$APP_RULES" ]; then
+    rtmp="$APP_RULES.tmp.$$"
+    awk -F '\t' -v tgt="slot:$sid" '$2 != tgt && NF > 0 { print }' "$APP_RULES" > "$rtmp" \
+      && chmod 644 "$rtmp" && mv -f "$rtmp" "$APP_RULES"
+  fi
+  echo "OK deleted $sid"
+}
+
+cmd_app_set() {
+  pkg="$1"
+  tgt="$2"
+  fms="${3:-0}"
+  lbl_b64="$4"
+  is_valid_pkg "$pkg" || { echo "ERR invalid package"; return 1; }
+  if [ "$tgt" != "bypass" ]; then
+    is_valid_preset_val "$tgt" || { echo "ERR invalid target"; return 1; }
+    case "$tgt" in
+      slot:*)
+        sid="${tgt#slot:}"
+        [ -f "$SLOTS_DIR/$sid.conf" ] || { echo "ERR slot not found"; return 1; } ;;
+    esac
+  fi
+  case "$fms" in
+    0|10|20|40) ;;
+    *) echo "ERR invalid frame_ms"; return 1 ;;
+  esac
+  lbl=""
+  if [ -n "$lbl_b64" ]; then
+    lbl=$(decode_label_b64 "$lbl_b64") || { echo "ERR invalid label"; return 1; }
+  fi
+  [ -n "$lbl" ] || lbl="$pkg"
+
+  rtmp="$APP_RULES.tmp.$$"
+  if [ -f "$APP_RULES" ]; then
+    APP_LABEL="$lbl" awk -F '\t' -v OFS='\t' -v p="$pkg" -v t="$tgt" -v fm="$fms" '
+      BEGIN { found=0 }
+      $1 == p { print p, t, fm, ENVIRON["APP_LABEL"]; found=1; next }
+      NF > 0 { print }
+      END { if (!found) print p, t, fm, ENVIRON["APP_LABEL"] }
+    ' "$APP_RULES" > "$rtmp"
+  else
+    printf '%s\t%s\t%s\t%s\n' "$pkg" "$tgt" "$fms" "$lbl" > "$rtmp"
+  fi
+  chmod 644 "$rtmp" && mv -f "$rtmp" "$APP_RULES"
+  echo "OK $pkg=$tgt"
+}
+
+cmd_app_del() {
+  pkg="$1"
+  is_valid_pkg "$pkg" || { echo "ERR invalid package"; return 1; }
+  if [ -f "$APP_RULES" ]; then
+    rtmp="$APP_RULES.tmp.$$"
+    awk -F '\t' -v p="$pkg" '$1 != p && NF > 0 { print }' "$APP_RULES" > "$rtmp" \
+      && chmod 644 "$rtmp" && mv -f "$rtmp" "$APP_RULES"
+  fi
+  echo "OK deleted $pkg"
+}
+
+cmd_apps_dump() {
+  force="$1"
+  if [ "$force" != "1" ] && [ -s "$APPS_CACHE" ]; then
+    cat "$APPS_CACHE"
+    return 0
+  fi
+  if [ -f "$MODDIR/spk-eq.dex" ]; then
+    CLASSPATH="$MODDIR/spk-eq.dex" app_process /system/bin DynEqService --dump-apps "$APPS_CACHE" >/dev/null 2>&1
+  fi
+  if [ -s "$APPS_CACHE" ]; then
+    cat "$APPS_CACHE"
+  else
+    printf '[]\n'
+  fi
+}
+
+print_slots_json() {
+  printf '['
+  first=1
+  if [ -f "$SLOTS_IDX" ]; then
+    while IFS="$TAB" read -r sid sname || [ -n "$sid" ]; do
+      is_valid_slot_id "$sid" || continue
+      [ -n "$sname" ] || sname="$sid"
+      if [ "$first" -eq 0 ]; then printf ','; fi
+      first=0
+      printf '{"id":"%s","name":' "$sid"
+      json_escape_str "$sname"
+      printf ',"conf":'
+      json_escape_file "$SLOTS_DIR/$sid.conf"
+      printf '}'
+    done < "$SLOTS_IDX"
+  fi
+  printf ']'
+}
+
+print_app_rules_json() {
+  printf '['
+  first=1
+  if [ -f "$APP_RULES" ]; then
+    while IFS="$TAB" read -r rpkg rtgt rfm rlbl || [ -n "$rpkg" ]; do
+      case "$rpkg" in ''|'#'*) continue ;; esac
+      is_valid_pkg "$rpkg" || continue
+      case "$rfm" in 10|20|40) ;; *) rfm=0 ;; esac
+      [ -n "$rlbl" ] || rlbl="$rpkg"
+      if [ "$first" -eq 0 ]; then printf ','; fi
+      first=0
+      printf '{"pkg":'
+      json_escape_str "$rpkg"
+      printf ',"target":'
+      json_escape_str "$rtgt"
+      printf ',"frameMs":%s,"label":' "$rfm"
+      json_escape_str "$rlbl"
+      printf '}'
+    done < "$APP_RULES"
+  fi
+  printf ']'
+}
+
+set_kv() {
+  key="$1"
+  val="$2"
+  ensure_engine_conf
+
+  # 严格白名单与取值校验
+  case "$key" in
+    preset)
+      is_valid_preset_val "$val" || { echo "ERR invalid preset"; return 1; } ;;
+    drive)
+      case "$val" in 0|1|2) ;; *) echo "ERR invalid drive"; return 1;; esac ;;
+    mbc|vol_adapt|asym|smooth_custom|app_auto)
+      case "$val" in 0|1) ;; *) echo "ERR invalid bool"; return 1;; esac ;;
+    frame_ms)
+      case "$val" in 10|20|40) ;; *) echo "ERR invalid frame_ms"; return 1;; esac ;;
+    pa_drive)
+      case "$val" in 0|1|2|3) ;; *) echo "ERR invalid pa_drive"; return 1;; esac ;;
+    hpf_hz)
+      echo "$val" | grep -Eq '^[0-9]+$' || { echo "ERR invalid hpf_hz"; return 1; }
+      [ "$val" -eq 0 ] || { [ "$val" -ge 60 ] && [ "$val" -le 180 ]; } || { echo "ERR hpf_hz out of range"; return 1; } ;;
+    bass_trim|mid_trim|treble_trim)
+      echo "$val" | grep -Eq '^-?[0-9]+(\.[0-9]+)?$' || { echo "ERR invalid trim"; return 1; } ;;
+    limiter)
+      echo "$val" | grep -Eq '^(auto|off|-99|-?[0-9]+(\.[0-9]+)?)$' || { echo "ERR invalid limiter"; return 1; } ;;
+    *)
+      echo "ERR unknown key: $key"; return 1 ;;
+  esac
+
+  tmp="$EC.tmp.$$"
+  awk -v k="$key" -v v="$val" '
+    BEGIN { found=0 }
+    $0 ~ "^[[:space:]]*" k "[[:space:]]*=" {
+      print k "=" v
+      found=1
+      next
+    }
+    { print }
+    END { if (!found) print k "=" v }
+  ' "$EC" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$EC"
+  echo "OK $key=$val"
+}
+
+cmd_get() {
+  ensure_engine_conf
+  pids=$(eq_pids)
+  running="false"
+  [ -n "$pids" ] && running="true"
+  off="false"
+  [ -f "$OFF" ] && off="true"
+  alldev="false"
+  [ -f "$ALLDEV" ] && alldev="true"
+
+  printf '{\n'
+  printf '  "running": %s,\n' "$running"
+  printf '  "pids": "%s",\n' "$(echo "$pids" | tr '\n' ' ' | sed 's/ *$//')"
+  printf '  "masterOff": %s,\n' "$off"
+  printf '  "allDevices": %s,\n' "$alldev"
+  printf '  "modDir": "%s",\n' "$MODDIR"
+  if [ -s "$STATUS" ]; then
+    printf '  "status": '
+    cat "$STATUS"
+    printf ',\n'
+  else
+    printf '  "status": null,\n'
+  fi
+  printf '  "engineConf": '
+  json_escape_file "$EC"
+  printf ',\n  "customConf": '
+  json_escape_file "$CONF"
+  printf ',\n  "customMbc": '
+  json_escape_file "$MBC"
+  printf ',\n  "slots": '
+  print_slots_json
+  printf ',\n  "appRules": '
+  print_app_rules_json
+  printf ',\n  "logs": '
+  if [ -f "$LOG" ]; then
+    tail -n 30 "$LOG" | awk '
+      BEGIN { ORS=""; printf "\"" }
+      {
+        gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\r/, ""); gsub(/\t/, "\\t")
+        if (NR > 1) printf "\\n"
+        printf "%s", $0
+      }
+      END { printf "\"" }
+    '
+  else
+    printf '""'
+  fi
+  printf '\n}\n'
+}
+
+cmd="$1"
+shift 2>/dev/null || true
+
+case "$cmd" in
+  get)
+    cmd_get
+    ;;
+  status)
+    if [ -s "$STATUS" ]; then cat "$STATUS"; else echo '{"running":false}'; fi
+    ;;
+  set)
+    [ $# -ge 2 ] || { echo "Usage: spkeq set <key> <val>"; exit 1; }
+    set_kv "$1" "$2"
+    ;;
+  set-multi)
+    # 批量设置: spkeq set-multi k1=v1 k2=v2 ...
+    for kv in "$@"; do
+      k="${kv%%=*}"
+      v="${kv#*=}"
+      set_kv "$k" "$v" || exit 1
+    done
+    ;;
+  preset)
+    [ -n "$1" ] || { echo "Usage: spkeq preset <k1_evo|bass|balanced|punch|vocal|custom|slot:sN>"; exit 1; }
+    set_kv preset "$1"
+    ;;
+  slot-create)
+    cmd_slot_create "$1" "$2" || exit 1
+    ;;
+  slot-rename)
+    [ $# -ge 2 ] || { echo "Usage: spkeq slot-rename <id> <name_b64>"; exit 1; }
+    cmd_slot_rename "$1" "$2" || exit 1
+    ;;
+  slot-save)
+    [ $# -ge 2 ] || { echo "Usage: spkeq slot-save <id> <conf_b64>"; exit 1; }
+    cmd_slot_save "$1" "$2" || exit 1
+    ;;
+  slot-delete)
+    [ -n "$1" ] || { echo "Usage: spkeq slot-delete <id>"; exit 1; }
+    cmd_slot_delete "$1" || exit 1
+    ;;
+  app-set)
+    [ $# -ge 3 ] || { echo "Usage: spkeq app-set <pkg> <target> <frameMs> [label_b64]"; exit 1; }
+    cmd_app_set "$1" "$2" "$3" "$4" || exit 1
+    ;;
+  app-del)
+    [ -n "$1" ] || { echo "Usage: spkeq app-del <pkg>"; exit 1; }
+    cmd_app_del "$1" || exit 1
+    ;;
+  apps)
+    cmd_apps_dump 0
+    ;;
+  apps-refresh)
+    cmd_apps_dump 1
+    ;;
+  set-conf-b64)
+    [ -n "$1" ] || { echo "ERR empty payload"; exit 1; }
+    tmp="$CONF.tmp.$$"
+    printf '%s' "$1" | base64 -d > "$tmp" 2>/dev/null || { rm -f "$tmp"; echo "ERR base64 decode"; exit 1; }
+    chmod 644 "$tmp" && mv -f "$tmp" "$CONF"
+    echo "OK conf updated"
+    ;;
+  set-mbc-b64)
+    tmp="$MBC.tmp.$$"
+    if [ -z "$1" ]; then
+      : > "$tmp"
+    else
+      printf '%s' "$1" | base64 -d > "$tmp" 2>/dev/null || { rm -f "$tmp"; echo "ERR base64 decode"; exit 1; }
+    fi
+    chmod 644 "$tmp" && mv -f "$tmp" "$MBC"
+    echo "OK mbc updated"
+    ;;
+  toggle)
+    if [ -f "$OFF" ]; then
+      rm -f "$OFF"
+      start_service
+      echo "OK on"
+    else
+      : > "$OFF"
+      start_service
+      echo "OK off"
+    fi
+    ;;
+  master)
+    if [ "$1" = "on" ] || [ "$1" = "1" ]; then
+      rm -f "$OFF"
+      start_service
+      echo "OK on"
+    else
+      : > "$OFF"
+      start_service
+      echo "OK off"
+    fi
+    ;;
+  all-devices)
+    if [ "$1" = "1" ] || [ "$1" = "on" ]; then
+      : > "$ALLDEV"
+      echo "OK all_devices=1"
+    else
+      rm -f "$ALLDEV"
+      echo "OK all_devices=0"
+    fi
+    ;;
+  pa-reset)
+    set_kv pa_drive 0 >/dev/null
+    : > "$D/pa_reset_watchdog"
+    echo "OK pa watchdog reset"
+    ;;
+  restart)
+    stop_service
+    rm -f "$OFF"
+    if start_service; then
+      echo "OK restarted pid=$(eq_pids)"
+    else
+      echo "ERR start failed"
+      exit 1
+    fi
+    ;;
+  reset)
+    write_default_engine_conf
+    rm -f "$ALLDEV" "$OFF"
+    : > "$MBC"
+    printf 'auto\n' > "$LIM"
+    start_service
+    echo "OK reset to v2.0 defaults"
+    ;;
+  logs)
+    n="${1:-40}"
+    [ -f "$LOG" ] && tail -n "$n" "$LOG" || echo "(no logs)"
+    ;;
+  *)
+    echo "spkeq v2.0 — get | status | set K V | set-multi K=V... | preset NAME | slot-create/rename/save/delete | app-set/del | apps | apps-refresh | toggle | master on|off | all-devices 0|1 | pa-reset | restart | reset | logs [N]"
+    exit 1
+    ;;
+esac

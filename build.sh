@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键编译 + 打包
+# 一键编译 + 打包（包含全量 inner classes + bin/spkeq + KernelSU WebUI）
 set -e
 cd "$(dirname "$0")"
 
@@ -14,20 +14,24 @@ echo "[1/4] 编译 Java"
 rm -rf /tmp/spkeq-out && mkdir -p /tmp/spkeq-out
 javac --release 17 -nowarn -cp "$AJ" -d /tmp/spkeq-out src/DynEqService.java
 
-echo "[2/4] 转 dex"
-d8 --min-api 30 --output /tmp/spkeq-out /tmp/spkeq-out/DynEqService.class
+echo "[2/4] 转 dex（打包全部内部类）"
+d8 --min-api 30 --output /tmp/spkeq-out /tmp/spkeq-out/*.class
 
 echo "[3/4] 组装模块"
-rm -rf /tmp/spkeq-pkg && mkdir -p /tmp/spkeq-pkg
+rm -rf /tmp/spkeq-pkg && mkdir -p /tmp/spkeq-pkg/bin /tmp/spkeq-pkg/webroot
 cp module/*.sh module/module.prop /tmp/spkeq-pkg/
+cp module/bin/spkeq /tmp/spkeq-pkg/bin/
+cp -r module/webroot/* /tmp/spkeq-pkg/webroot/
 cp /tmp/spkeq-out/classes.dex /tmp/spkeq-pkg/spk-eq.dex
-chmod 755 /tmp/spkeq-pkg/*.sh
+chmod 755 /tmp/spkeq-pkg/*.sh /tmp/spkeq-pkg/bin/spkeq
 
 echo "[4/4] 打包"
 VER=$(grep '^version=' module/module.prop | cut -d= -f2)
+OUT="spk-eq-${VER}.zip"
 cd /tmp/spkeq-pkg
-zip -r -q "/tmp/spk-eq-${VER}.zip" ./*
+zip -r -q "/tmp/${OUT}" ./*
 cd - >/dev/null
-mv "/tmp/spk-eq-${VER}.zip" .
-echo "完成: spk-eq-${VER}.zip"
-sha256sum "spk-eq-${VER}.zip"
+mv "/tmp/${OUT}" .
+echo "完成: ${OUT}"
+unzip -l "${OUT}"
+sha256sum "${OUT}"

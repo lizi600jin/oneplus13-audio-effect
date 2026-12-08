@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>一加13 音效 · 声学调音台</title>
+<script>(function(){try{var t=localStorage.getItem('spkeq_theme');if(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)t='light';if(t)document.documentElement.setAttribute('data-theme',t);}catch(_){}})();</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- 极简顶栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-row">
+        <span class="dot" id="statusDot"></span>
+        <h1>一加13 音效</h1>
+        <span class="pill-ver" id="verTag">v2.0</span>
+      </div>
+      <div class="status-sub" id="statusSub">正在连接模块…</div>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="btnTheme" class="icon-btn" title="切换明暗主题" aria-label="切换主题">☀</button>
+      <button type="button" id="btnAB" class="ab-btn" title="一键对比原厂声音">原厂对比</button>
+      <button type="button" id="btnMaster" class="power-btn" aria-label="模块总开关">
+        <span id="masterTxt">开启</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- 核心：MOONDROP 风格全频声学曲线与调音台（20Hz - 20kHz） -->
+  <section class="card graph-card" id="graphCard">
+    <div class="graph-head">
+      <div class="graph-title-wrap">
+        <h2 id="graphTitle">K1 进化版</h2>
+        <span class="graph-hint" id="graphHint">系统级常驻生效，免后台 · 插耳机自动避让</span>
+      </div>
+      <div class="graph-actions">
+        <button type="button" id="btnUndo" class="icon-mini hidden" title="撤销" aria-label="撤销" disabled>↶</button>
+        <button type="button" id="btnRedo" class="icon-mini hidden" title="重做" aria-label="重做" disabled>↷</button>
+        <button type="button" id="btnCopyToCustom" class="chip-btn">以此微调 ↗</button>
+        <button type="button" id="btnFlatCurve" class="chip-btn hidden">重置平直</button>
+      </div>
+    </div>
+
+    <!-- 参考曲线微工具栏（仿水月雨顶部工具条） -->
+    <div class="graph-toolbar">
+      <div class="gt-left">
+        <span class="gt-label">对照</span>
+        <select id="selRefCurve" class="gt-select" aria-label="对照曲线">
+          <option value="music">原厂音乐</option>
+          <option value="common">原厂通用</option>
+          <option value="flat">平直 0dB</option>
+          <option value="none">关闭</option>
+        </select>
+        <button type="button" id="btnStackView" class="gt-pill" title="查看官方原厂与本模块串联后的总电域响应">叠加视图</button>
+      </div>
+      <span class="saved-badge" id="saveBadge">已同步</span>
+    </div>
+
+    <!-- 精密对数频响画布 -->
+    <div class="canvas-stage" id="canvasStage">
+      <canvas id="eqCanvas"></canvas>
+
+      <!-- 左下角可折叠悬浮图例（仿水月雨 图例 卡片） -->
+      <div class="float-legend" id="floatLegend">
+        <button type="button" class="fl-head" id="btnLegendToggle">
+          <span>图例</span>
+          <span class="fl-chev" id="legendChev">▾</span>
+        </button>
+        <div class="fl-body" id="legendBody">
+          <button type="button" class="fl-item" id="lgRefItem" data-toggle="ref">
+            <i class="fl-bar ref"></i>
+            <span id="lgRefText">原厂音乐</span>
+          </button>
+          <div class="fl-item static">
+            <i class="fl-bar main"></i>
+            <span id="lgMainText">当前音效 (上扬)</span>
+          </div>
+          <button type="button" class="fl-item" id="lgBotItem" data-toggle="bot">
+            <i class="fl-bar bot"></i>
+            <span>下扬校准</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 拖动节点时的防遮挡悬浮读数 -->
+      <div id="dragHud" class="drag-hud hidden">
+        <span class="hud-idx" id="hudIdx">#1</span>
+        <span class="hud-val" id="hudVal">188 Hz · +5.6 dB · Q 1.35</span>
+      </div>
+    </div>
+
+    <!-- 对数比例 7 段频区标注条（与画布 X 轴精确对齐） -->
+    <div class="zone-strip" id="zoneStrip" aria-hidden="true">
+      <span style="flex:15.9">超低频</span>
+      <span style="flex:17.4">低频</span>
+      <span style="flex:13.3">中低频</span>
+      <span style="flex:20.1">中频</span>
+      <span style="flex:10.0">中高频</span>
+      <span style="flex:10.0">高频</span>
+      <span style="flex:13.3">超高频</span>
+    </div>
+
+    <!-- 自定义槽位专属：MOONDROP 风格调音工作台 -->
+    <div id="customWorkbench" class="workbench hidden">
+      <div class="slot-bar" id="slotBar">
+        <div class="slot-bar-info">
+          <span class="slot-bar-tag" id="slotBarTag">自定义槽位</span>
+          <strong class="slot-bar-name" id="slotBarName">我的调音</strong>
+        </div>
+        <div class="slot-bar-actions">
+          <button type="button" id="btnSlotRename" class="sm-btn">重命名</button>
+          <button type="button" id="btnSlotDelete" class="sm-btn danger">删除</button>
+          <button type="button" id="btnSlotSaveAs" class="sm-btn hidden">存为新槽位</button>
+        </div>
+      </div>
+
+      <div class="wb-tabs" id="wbTabs">
+        <button type="button" class="wb-tab active" data-tab="peq">参数调音台 (PEQ)</button>
+        <button type="button" class="wb-tab" data-tab="geq">12 段推子</button>
+        <button type="button" class="wb-tab" data-tab="io">导入 / 导出</button>
+      </div>
+
+      <!-- Tab 1: 水月雨标志性竖向通道条 PEQ 调音台（可横向滑动 + 画布直拖联动） -->
+      <div class="wb-pane" id="panePeq">
+        <div class="peq-rack-wrap">
+          <div class="peq-rail" aria-hidden="true">
+            <div class="pr-top-gap"></div>
+            <div class="pr-cell type">滤波器</div>
+            <div class="pr-cell sw">启用</div>
+            <div class="pr-cell fader">增益</div>
+            <div class="pr-cell step">频率</div>
+            <div class="pr-cell step">Q 值</div>
+          </div>
+          <div class="peq-rack" id="peqRack"></div>
+        </div>
+        <div class="peq-foot-hint">
+          <span>左右滑动查看全部频段 · 也可直接在上方曲线图拖动圆点</span>
+          <span id="peqBandSummary">0 / 20</span>
+        </div>
+      </div>
+
+      <!-- Tab 2: 全频 12 段水月雨风格胶囊竖向推子 -->
+      <div class="wb-pane hidden" id="paneGeq">
+        <div class="geq-tip">覆盖 32 Hz – 16 kHz 全频段，拖动推子即实时生效</div>
+        <div class="geq-board" id="geqBoard"></div>
+      </div>
+
+      <!-- Tab 3: 导入 / 导出（兼容水月雨 / AutoEQ / Equalizer APO / 原生 conf） -->
+      <div class="wb-pane hidden" id="paneIo">
+        <div class="io-tip">支持直接粘贴水月雨 / AutoEQ / Equalizer APO 文本，或 <code>频率:增益</code> / <code>频率:增益:Q:类型</code></div>
+        <textarea id="txtIo" class="io-box" rows="6" spellcheck="false" placeholder="例如：Filter 1: ON PK Fc 188 Hz Gain 5.6 dB Q 1.35"></textarea>
+        <div class="io-btns">
+          <button type="button" id="btnImportIo" class="btn primary">导入并生效</button>
+          <button type="button" id="btnCopyShare" class="btn">复制分享文本</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 场景预设（1 精选全宽 + 2×2 对称网格）+ 动态自定义多槽位 -->
+  <section class="card">
+    <div class="sec-head">
+      <h2>调音预设</h2>
+      <span class="sec-sub">点选即刻切换，零卡顿</span>
+    </div>
+    <div class="preset-grid" id="presetGrid">
+      <button type="button" class="p-card featured" data-preset="k1_evo">
+        <div class="p-top"><span class="p-name">K1 进化版</span><span class="p-tag">推荐默认</span></div>
+        <div class="p-desc">术力口与女声向，人声清亮通透、鼓点干净利落</div>
+      </button>
+      <button type="button" class="p-card" data-preset="bass">
+        <div class="p-top"><span class="p-name">澎湃低音</span><span class="p-tag warm">低音专享</span></div>
+        <div class="p-desc">专注低频下潜与鼓点弹性，浑厚有力不发闷</div>
+      </button>
+      <button type="button" class="p-card" data-preset="balanced">
+        <div class="p-top"><span class="p-name">均衡自然</span></div>
+        <div class="p-desc">杂食耐听，器乐与原声自然还原不累耳</div>
+      </button>
+      <button type="button" class="p-card" data-preset="punch">
+        <div class="p-top"><span class="p-name">高能饱满</span></div>
+        <div class="p-desc">流行电音外放优选，氛围浓厚、声压更足</div>
+      </button>
+      <button type="button" class="p-card" data-preset="vocal">
+        <div class="p-top"><span class="p-name">清澈人声</span></div>
+        <div class="p-desc">听书、播客与追剧，咬字清晰柔和不刺耳</div>
+      </button>
+    </div>
+
+    <div class="sub-sec-head">
+      <span>我的调音槽位</span>
+      <span class="sec-sub" id="slotCount">0 / 16</span>
+    </div>
+    <div class="slot-grid" id="slotGrid"></div>
+  </section>
+
+  <!-- 应用专属音效（手动绑定 App + 后台自动切换） -->
+  <section class="card" id="appRulesCard">
+    <div class="sec-head app-head">
+      <div>
+        <h2>应用专属音效</h2>
+        <span class="sec-sub">播放指定应用时自动切换，后台与息屏同样生效</span>
+      </div>
+      <input type="checkbox" id="swAppAuto" class="switch" aria-label="开启应用专属音效">
+    </div>
+
+    <div id="appLivePill" class="app-live-pill hidden">
+      <span class="live-dot"></span>
+      <span id="appLiveText">正在生效</span>
+    </div>
+
+    <div id="appRulesBody" class="app-rules-body">
+      <div id="appRuleList" class="app-rule-list"></div>
+      <button type="button" id="btnAddApp" class="dashed-add-btn">
+        <span class="plus-ico">+</span>
+        <span>添加应用规则</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 响度与快捷音色 -->
+  <section class="card">
+    <div class="sec-head">
+      <h2>响度与快捷音色</h2>
+      <button type="button" id="btnResetTrim" class="text-btn">恢复微调</button>
+    </div>
+
+    <div class="block-item">
+      <div class="bi-head">
+        <span class="bi-name">听感响度增强</span>
+        <span class="bi-hint">提高外放饱满度与推力，不伤喇叭</span>
+      </div>
+      <div class="seg-bar" id="segDrive">
+        <button type="button" class="seg" data-val="0">柔和自然</button>
+        <button type="button" class="seg" data-val="1">标准增强</button>
+        <button type="button" class="seg" data-val="2">强劲饱满</button>
+      </div>
+    </div>
+
+    <div class="trim-list">
+      <div class="trim-row">
+        <div class="tr-head"><span>低音厚度</span><span class="tr-val" id="valBass">0.0 dB</span></div>
+        <input type="range" id="slBass" min="-6" max="6" step="0.5" value="0">
+      </div>
+      <div class="trim-row">
+        <div class="tr-head"><span>人声突出</span><span class="tr-val" id="valMid">0.0 dB</span></div>
+        <input type="range" id="slMid" min="-6" max="6" step="0.5" value="0">
+      </div>
+      <div class="trim-row">
+        <div class="tr-head"><span>高音明亮</span><span class="tr-val" id="valTreble">0.0 dB</span></div>
+        <input type="range" id="slTreble" min="-6" max="6" step="0.5" value="0">
+      </div>
+    </div>
+  </section>
+
+  <!-- 音质增强选项 -->
+  <section class="card">
+    <div class="sec-head">
+      <h2>音质增强选项</h2>
+      <span class="sec-sub">按日常听感自由搭配</span>
+    </div>
+
+    <div class="opt-list">
+      <label class="opt-item">
+        <div class="opt-txt">
+          <div class="opt-name">人声分离与防刺耳</div>
+          <div class="opt-desc">让人声与伴奏更有层次感，同时柔和消除尖锐齿音</div>
+        </div>
+        <input type="checkbox" id="swMbc" class="switch">
+      </label>
+
+      <label class="opt-item">
+        <div class="opt-txt">
+          <div class="opt-name">智能音量补偿</div>
+          <div class="opt-desc">小音量时自动补厚不单薄，开大音量时自动防破音失真</div>
+        </div>
+        <input type="checkbox" id="swVolAdapt" class="switch">
+      </label>
+
+      <label class="opt-item">
+        <div class="opt-txt">
+          <div class="opt-name">双扬声场校准</div>
+          <div class="opt-desc">针对一加13 上下两颗喇叭分别调校，横竖屏自动匹配方向</div>
+        </div>
+        <input type="checkbox" id="swAsym" class="switch">
+      </label>
+    </div>
+
+    <div class="block-item" style="margin-top:14px">
+      <div class="bi-head">
+        <span class="bi-name">低频防破音滤波</span>
+        <span class="tr-val" id="valHpf">115 Hz</span>
+      </div>
+      <input type="range" id="slHpf" min="0" max="160" step="5" value="115">
+      <div class="bi-note">过滤手机小喇叭发不出的超低频杂振，让鼓点更紧实、大音量更稳（0 = 关闭）</div>
+    </div>
+
+    <div class="block-item" style="margin-top:14px">
+      <div class="bi-head">
+        <span class="bi-name">延迟与音质模式</span>
+        <span class="bi-hint">打游戏选低延迟，听歌可选高解析</span>
+      </div>
+      <div class="seg-bar" id="segFrame">
+        <button type="button" class="seg" data-val="10">游戏低延迟</button>
+        <button type="button" class="seg" data-val="20">均衡推荐</button>
+        <button type="button" class="seg" data-val="40">高解析听歌</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 进阶：硬件功放增压（默认关闭，带自动保护） -->
+  <section class="card pa-card">
+    <div class="sec-head">
+      <h2>功放硬件增压 <span class="badge-opt">进阶</span></h2>
+      <span class="pa-chip" id="paChip">原厂未开启</span>
+    </div>
+    <p class="pa-desc">
+      直接放宽扬声器硬件音量上限，默认关闭。已内置电量与异常自动保护：低电量或检测到过载时会自动回到原厂状态。首次开启需再次点击确认。
+    </p>
+    <div class="seg-bar" id="segPa">
+      <button type="button" class="seg" data-val="0">原厂</button>
+      <button type="button" class="seg" data-val="1">轻度 +1.5dB</button>
+      <button type="button" class="seg" data-val="2">中度 +2.25dB</button>
+      <button type="button" class="seg" data-val="3">高档 +3.0dB</button>
+    </div>
+    <button type="button" id="btnPaReset" class="btn danger hidden" style="margin-top:10px;width:100%">解除过载保护锁止并恢复原厂</button>
+  </section>
+
+  <!-- 折叠抽屉：更多设置与设备状态 -->
+  <details class="card fold">
+    <summary class="fold-head">
+      <span>更多设置与设备状态</span>
+      <span class="chev">▾</span>
+    </summary>
+    <div class="fold-body">
+      <label class="opt-item" style="padding-top:2px">
+        <div class="opt-txt">
+          <div class="opt-name">连接耳机时保持开启</div>
+          <div class="opt-desc">默认关闭：插蓝牙或 USB 耳机时自动避让，不影响耳机音质</div>
+        </div>
+        <input type="checkbox" id="swAllDev" class="switch">
+      </label>
+
+      <div class="diag-grid">
+        <div class="dg"><span>当前输出</span><strong id="stRoute">—</strong></div>
+        <div class="dg"><span>媒体音量</span><strong id="stVol">—</strong></div>
+        <div class="dg"><span>屏幕方向</span><strong id="stRot">—</strong></div>
+        <div class="dg"><span>电池电压</span><strong id="stBatt">—</strong></div>
+        <div class="dg"><span>功放状态</span><strong id="stPaAtt">—</strong></div>
+        <div class="dg"><span>保护计数</span><strong id="stPaErr">0 / 0</strong></div>
+      </div>
+
+      <div class="io-btns" style="margin-top:12px">
+        <button type="button" id="btnRefresh" class="btn">刷新状态</button>
+        <button type="button" id="btnRestart" class="btn">重启音效服务</button>
+        <button type="button" id="btnResetAll" class="btn danger">恢复默认设置</button>
+      </div>
+      <div class="bridge-line" id="bridgeInfo">正在检测 Root 环境…</div>
+      <pre id="logBox" class="log-box">读取日志中…</pre>
+    </div>
+  </details>
+
+  <footer class="foot">一加13 音效 v2.0 · 600斤的立子 · 原厂对照源自本机 AudioX 参数</footer>
+</div>
+
+<!-- 浮层：水月雨风格滤波器类型选择菜单 -->
+<div id="filterMenu" class="filter-menu hidden" role="listbox" aria-label="选择滤波器型号"></div>
+
+<!-- 弹窗 1：新建 / 重命名自定义调音槽位 -->
+<div id="slotModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="slotModalTitle">
+  <div class="modal-backdrop" data-close="slotModal"></div>
+  <div class="modal-sheet">
+    <div class="modal-head">
+      <h3 id="slotModalTitle">新建自定义调音</h3>
+      <button type="button" class="modal-close" data-close="slotModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="field-label" for="inSlotName">槽位名称</label>
+      <input type="text" id="inSlotName" class="text-input" maxlength="18" autocomplete="off" placeholder="例如：睡前轻音乐、摇滚低音、女毒…">
+
+      <div id="slotTplWrap" class="tpl-wrap">
+        <div class="field-label">选择初始曲线模板</div>
+        <div class="tpl-grid" id="slotTplGrid">
+          <button type="button" class="tpl-pill active" data-tpl="flat">平直 12 段</button>
+          <button type="button" class="tpl-pill" data-tpl="k1_evo">K1 进化版</button>
+          <button type="button" class="tpl-pill" data-tpl="bass">澎湃低音</button>
+          <button type="button" class="tpl-pill" data-tpl="balanced">均衡自然</button>
+          <button type="button" class="tpl-pill" data-tpl="punch">高能饱满</button>
+          <button type="button" class="tpl-pill" data-tpl="vocal">清澈人声</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" data-close="slotModal">取消</button>
+      <button type="button" id="btnSlotModalConfirm" class="btn primary">创建并开始调音</button>
+    </div>
+  </div>
+</div>
+
+<!-- 弹窗 2：搜索并选择应用（绑定专属音效） -->
+<div id="appModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="appModalTitle">
+  <div class="modal-backdrop" data-close="appModal"></div>
+  <div class="modal-sheet tall">
+    <div class="modal-head">
+      <h3 id="appModalTitle">选择应用</h3>
+      <div class="modal-head-right">
+        <button type="button" id="btnRefreshApps" class="chip-btn" title="重新扫描已安装应用">↻ 刷新</button>
+        <button type="button" class="modal-close" data-close="appModal" aria-label="关闭">✕</button>
+      </div>
+    </div>
+
+    <div class="app-search-bar">
+      <div class="search-input-wrap">
+        <span class="search-ico">⌕</span>
+        <input type="search" id="inAppSearch" class="search-input" autocomplete="off" placeholder="搜索应用名或包名，如：网易、番茄、哔哩…">
+        <button type="button" id="btnClearSearch" class="search-clear hidden" aria-label="清空搜索">✕</button>
+      </div>
+      <div class="search-meta">
+        <span id="appPickCount">正在读取应用列表…</span>
+        <button type="button" id="btnToggleSysApps" class="mini-chip">显示系统应用</button>
+      </div>
+    </div>
+
+    <div id="appPickerList" class="app-picker-list"></div>
+
+    <div id="appAssignBar" class="app-assign-bar hidden">
+      <div class="assign-app-info">
+        <strong id="assignAppName">—</strong>
+        <span id="assignAppPkg">—</span>
+      </div>
+      <div class="assign-controls">
+        <select id="selAssignTarget" class="pill-select" aria-label="专属音效"></select>
+        <select id="selAssignFrame" class="pill-select compact" aria-label="延迟模式">
+          <option value="0">延迟：跟随全局</option>
+          <option value="10">游戏低延迟</option>
+          <option value="20">均衡推荐</option>
+          <option value="40">高解析听歌</option>
+        </select>
+        <button type="button" id="btnSaveAppRule" class="btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
