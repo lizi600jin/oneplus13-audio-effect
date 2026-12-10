@@ -5,7 +5,10 @@ import android.content.pm.ResolveInfo;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
 import java.io.*;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,11 +32,18 @@ import java.util.*;
  */
 public class DynEqService {
 
-    static final String VERSION = "v2.0.0";
+    static final String VERSION = "v3.0.0";
     static final int SESSION = 0;
     static final int CHANNELS = 2;
     static final int MAX_CUSTOM_POINTS = 64;
     static final int MAX_ENGINE_BANDS = 120; // 真机 libdynamicsprocessingaidl.so 实测上限 128
+
+    static final UUID NATIVE_TYPE_UUID = UUID.fromString("e5a71300-5b2e-11ef-8a01-0242ac130002");
+    static final UUID NATIVE_IMPL_UUID = UUID.fromString("e5a71301-5b2e-11ef-8a01-0242ac130002");
+    static final String NATIVE_PARAMS_PATH = "/data/vendor/audio/spkeq_params.bin";
+    static final int NATIVE_PARAM_BYTES = 1260;
+    static final int NATIVE_MAX_BIQUADS = 32;
+    static final int NATIVE_MAX_MBC = 5;
 
     static final String DIR = "/data/adb/spk-eq";
     static final String ENGINE_CONF = DIR + "/engine.conf";
@@ -46,6 +56,7 @@ public class DynEqService {
     static final String ALL_DEVICES_FLAG = DIR + "/all_devices";
     static final String OFF_FLAG = DIR + "/off";
     static final String PA_RESET_FLAG = DIR + "/pa_reset_watchdog";
+    static final String NATIVE_DISABLED_FLAG = DIR + "/native_disabled";
     static final String STATUS_JSON = DIR + "/status.json";
     static final String LOG = DIR + "/service.log";
     static final String LOCK = DIR + "/service.lock";
@@ -57,6 +68,10 @@ public class DynEqService {
 
     static final int TYPE_BUILTIN_SPEAKER = 2;
     static final int TYPE_BUILTIN_SPEAKER_SAFE = 24;
+    static final int AUDIO_MODE_NORMAL = 0;
+    static final int AUDIO_MODE_RINGTONE = 1;
+    static final int AUDIO_MODE_IN_CALL = 2;
+    static final int AUDIO_MODE_IN_COMMUNICATION = 3;
 
     // -------------------------------------------------------------------------
     // 日志（带自动轮转，防止长期运行无限膨胀）
@@ -184,17 +199,25 @@ public class DynEqService {
         return sb.toString();
     }
 
+    static boolean isValidMbcMode(String m) {
+        return "standard".equals(m) || "night".equals(m) || "cinema".equals(m);
+    }
+
     static final class AppRule {
         final String pkg;
-        final String target;  // k1_evo|bass|balanced|punch|vocal|custom|slot:<id>|bypass
-        final int frameMs;    // 0=跟随全局, 10|20|40
+        final String target;   // k1_evo|bass|balanced|punch|vocal|custom|slot:<id>|bypass
+        final int frameMs;     // 0=跟随全局, 10|20|40
         final String label;
+        final int volPct;      // -1=跟随当前音量, 0..100=进入自动设定并在退出时恢复
+        final String mbcMode;  // ""=跟随全局, standard|night|cinema
 
-        AppRule(String pkg, String target, int frameMs, String label) {
+        AppRule(String pkg, String target, int frameMs, String label, int volPct, String mbcMode) {
             this.pkg = pkg;
             this.target = target;
             this.frameMs = frameMs;
             this.label = (label == null || label.isEmpty()) ? pkg : label;
+            this.volPct = (volPct >= 0 && volPct <= 100) ? volPct : -1;
+            this.mbcMode = isValidMbcMode(mbcMode) ? mbcMode : "";
         }
     }
 
@@ -211,7 +234,7 @@ public class DynEqService {
         for (String raw : txt.split("\n")) {
             String line = raw.replace("\r", "").trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            String[] parts = line.split("\t", 4);
+            String[] parts = line.split("\t", 6);
             if (parts.length < 2) continue;
             String pkg = parts[0].trim();
             String target = parts[1].trim().toLowerCase(Locale.US);
@@ -224,22 +247,41 @@ public class DynEqService {
                 } catch (Throwable ignored) {}
             }
             String label = (parts.length >= 4) ? parts[3].trim() : "";
-            map.put(pkg, new AppRule(pkg, target, fm, label));
+            int volPct = -1;
+            if (parts.length >= 5 && !parts[4].trim().isEmpty()) {
+                try {
+                    int pv = Integer.parseInt(parts[4].trim());
+                    if (pv >= 0 && pv <= 100) volPct = pv;
+                } catch (Throwable ignored) {}
+            }
+            String mbcMode = "";
+            if (parts.length >= 6) {
+                String mm = parts[5].trim().toLowerCase(Locale.US);
+                if (isValidMbcMode(mm)) mbcMode = mm;
+            }
+            map.put(pkg, new AppRule(pkg, target, fm, label, volPct, mbcMode));
         }
         return map;
     }
 
     static final class EngineConfig {
+        String engineMode = "auto";     // auto(原生1.5ms优先,异常自动回退) | fft(兼容DynamicsProcessing)
         String preset = "k1_evo";       // k1_evo | bass | balanced | punch | vocal | custom | slot:<id>
         int drive = 1;                  // 0=保守, 1=标准软推力, 2=强效软推力
+        int vbass = 50;                 // 0..100% 心理声学虚拟低音（原生引擎生效，145-380Hz 低失真投放）
+        int width = 60;                 // 0..100% 横屏 RACE 串扰消除拓宽（原生引擎生效，竖屏自动收回）
         boolean mbcEnabled = true;      // 5段软拐点 MBC
+        String mbcMode = "standard";    // standard | night | cinema
         boolean volAdapt = true;        // ISO-226 音量自适应 + 高音量冲程/削波保护
-        boolean asym = true;            // 上扬1012 / 下扬1115E 独立补偿 + 旋转镜像
+        boolean asym = true;            // 实测声学上下扬独立校准 + 旋转镜像
+        float balPort = 0f;             // -3.0..+3.0 dB（竖屏平衡，正=上扬1012更响）
+        float balLand = 0f;             // -3.0..+3.0 dB（横屏平衡，正=观感左侧更响）
         float hpfHz = 115f;             // 次声高通截止频率 (0=关, 60..180)
-        int frameMs = 20;               // 10 | 20 | 40 ms
+        int frameMs = 20;               // 10 | 20 | 40 ms（兼容模式生效）
         int paDrive = 0;                // 0=关(原厂64/48), 1=+1.5dB, 2=+2.25dB, 3=+3.0dB
         boolean smoothCustom = true;    // custom 模式下 2 字段 conf 是否 64 段单调样条平滑
         boolean appAuto = true;         // 应用专属音效自动切换总开关
+        boolean notifyStatus = true;    // 状态栏常驻状态通知（含 2.5s 自动拉起守护）
         float bassTrim = 0f;            // -6..+6 dB
         float midTrim = 0f;             // -6..+6 dB
         float trebleTrim = 0f;          // -6..+6 dB
@@ -259,19 +301,26 @@ public class DynEqService {
         boolean forceOff = false;
         boolean allDevices = false;
 
-        EngineConfig deriveWith(String overridePreset, int overrideFrameMs) {
+        EngineConfig deriveWith(String overridePreset, int overrideFrameMs, String overrideMbcMode) {
             EngineConfig d = new EngineConfig();
+            d.engineMode = this.engineMode;
             d.preset = overridePreset;
             d.drive = this.drive;
+            d.vbass = this.vbass;
+            d.width = this.width;
             d.mbcEnabled = this.mbcEnabled;
+            d.mbcMode = isValidMbcMode(overrideMbcMode) ? overrideMbcMode : this.mbcMode;
             d.volAdapt = this.volAdapt;
             d.asym = this.asym;
+            d.balPort = this.balPort;
+            d.balLand = this.balLand;
             d.hpfHz = this.hpfHz;
             d.frameMs = (overrideFrameMs == 10 || overrideFrameMs == 20 || overrideFrameMs == 40)
                     ? overrideFrameMs : this.frameMs;
             d.paDrive = this.paDrive;
             d.smoothCustom = this.smoothCustom;
             d.appAuto = this.appAuto;
+            d.notifyStatus = this.notifyStatus;
             d.bassTrim = this.bassTrim;
             d.midTrim = this.midTrim;
             d.trebleTrim = this.trebleTrim;
@@ -296,12 +345,31 @@ public class DynEqService {
             return d;
         }
 
+        /** 耳机 / 外接设备纯净副本：剥离全部微扬声器物理补偿与声场渲染，保留用户 EQ 与三频微调 */
+        EngineConfig deriveForExternal() {
+            EngineConfig d = this.deriveWith(this.preset, this.frameMs, this.mbcMode);
+            d.drive = 0;
+            d.vbass = 0;
+            d.width = 0;
+            d.mbcEnabled = !this.customMbc.isEmpty();
+            d.volAdapt = false;
+            d.asym = false;
+            d.balPort = 0f;
+            d.balLand = 0f;
+            d.hpfHz = 0f;
+            d.paDrive = 0;
+            return d;
+        }
+
         String signature() {
-            StringBuilder sb = new StringBuilder(192);
-            sb.append(preset).append("|d=").append(drive)
-              .append("|m=").append(mbcEnabled ? 1 : 0)
+            StringBuilder sb = new StringBuilder(240);
+            sb.append("em=").append(engineMode)
+              .append('|').append(preset).append("|d=").append(drive)
+              .append("|vb=").append(vbass).append("|wd=").append(width)
+              .append("|m=").append(mbcEnabled ? 1 : 0).append(':').append(mbcMode)
               .append("|v=").append(volAdapt ? 1 : 0)
               .append("|a=").append(asym ? 1 : 0)
+              .append(String.format(Locale.US, "|bal=%.1f,%.1f", balPort, balLand))
               .append("|hp=").append(Math.round(hpfHz))
               .append("|fm=").append(frameMs)
               .append("|pa=").append(paDrive)
@@ -373,6 +441,10 @@ public class DynEqService {
                 String v = line.substring(eq + 1).trim();
                 try {
                     switch (k) {
+                        case "engine_mode":
+                            String em = v.toLowerCase(Locale.US);
+                            if ("auto".equals(em) || "fft".equals(em)) c.engineMode = em;
+                            break;
                         case "preset":
                             String lv = v.toLowerCase(Locale.US);
                             if (isValidPresetValue(lv)) {
@@ -382,14 +454,30 @@ public class DynEqService {
                         case "drive":
                             c.drive = clampInt(Integer.parseInt(v), 0, 2);
                             break;
+                        case "vbass":
+                            c.vbass = clampInt(Math.round(Float.parseFloat(v)), 0, 100);
+                            break;
+                        case "width":
+                            c.width = clampInt(Math.round(Float.parseFloat(v)), 0, 100);
+                            break;
                         case "mbc":
                             c.mbcEnabled = !v.equals("0") && !v.equalsIgnoreCase("false") && !v.equalsIgnoreCase("off");
+                            break;
+                        case "mbc_mode":
+                            String mm = v.toLowerCase(Locale.US);
+                            if (isValidMbcMode(mm)) c.mbcMode = mm;
                             break;
                         case "vol_adapt":
                             c.volAdapt = !v.equals("0") && !v.equalsIgnoreCase("false") && !v.equalsIgnoreCase("off");
                             break;
                         case "asym":
                             c.asym = !v.equals("0") && !v.equalsIgnoreCase("false") && !v.equalsIgnoreCase("off");
+                            break;
+                        case "bal_port":
+                            c.balPort = clamp(Float.parseFloat(v), -3f, 3f);
+                            break;
+                        case "bal_land":
+                            c.balLand = clamp(Float.parseFloat(v), -3f, 3f);
                             break;
                         case "hpf_hz":
                             float hp = Float.parseFloat(v);
@@ -407,6 +495,9 @@ public class DynEqService {
                             break;
                         case "app_auto":
                             c.appAuto = !v.equals("0") && !v.equalsIgnoreCase("false") && !v.equalsIgnoreCase("off");
+                            break;
+                        case "notify_status":
+                            c.notifyStatus = !v.equals("0") && !v.equalsIgnoreCase("false") && !v.equalsIgnoreCase("off");
                             break;
                         case "bass_trim":
                             c.bassTrim = clamp(Float.parseFloat(v), -6f, 6f);
@@ -724,7 +815,13 @@ public class DynEqService {
         float[] postCh0;
         float[] postCh1;
         float inputGainDb;
+        float inputGainDbCh0;
+        float inputGainDbCh1;
         float effectiveHpfHz;
+        float lowFactor;
+        float hiFactor;
+        int modeCh0;
+        int modeCh1;
         boolean mbcEnabled;
         List<float[]> mbcBands; // [cut, thr, ratio, att, rel, knee, preG, postG]
         boolean limEnabled;
@@ -732,7 +829,12 @@ public class DynEqService {
         float limRatio;
         float limAttackMs;
         float limReleaseMs;
-        boolean swapped; // true = 180/270度 HAL 镜像声道
+        boolean swapped;       // true = 180/270度 HAL 镜像声道
+        boolean isLandscape;   // true = 90/270度 横屏
+        boolean externalRoute; // true = 耳机/外接音频纯净直通（跳过扬声器物理校准）
+        boolean canUseNative;
+        List<float[]> biquadsCh0; // [freq, gainDb, q, type]
+        List<float[]> biquadsCh1;
 
         String archKey() {
             return frameMs + ":" + bandCount + ":" + (mbcEnabled ? mbcBands.size() : 0)
@@ -744,36 +846,79 @@ public class DynEqService {
         return preEqPhysicalDb(f, speakerMode, hpfFc, "k1_evo");
     }
 
+    static void appendPreEqBiquads(List<float[]> dst, int speakerMode, String preset) {
+        if ("k1_evo".equals(preset)) {
+            // K1 进化版保持 100% 原版签名陷波不变
+            if (speakerMode == 1) {
+                dst.add(new float[]{760f, -5.8f, 2.2f, 0f});
+                dst.add(new float[]{560f, -3.2f, 1.6f, 0f});
+                dst.add(new float[]{3600f, -0.4f, 1.4f, 0f});
+            } else if (speakerMode == 2) {
+                dst.add(new float[]{715f, -5.5f, 2.2f, 0f});
+                dst.add(new float[]{540f, -3.5f, 1.6f, 0f});
+            } else {
+                dst.add(new float[]{735f, -5.6f, 2.1f, 0f});
+                dst.add(new float[]{550f, -3.4f, 1.6f, 0f});
+            }
+            return;
+        }
+        // v3.0 真机双麦交叉扫频实测校准（xaga 33cm/13cm UNPROCESSED + R9000P 33cm WASAPI）
+        // L-R 误差（250-12.5kHz RMS）由 4.61 dB 压降至 ~2.4 dB，并压平下扬 895Hz/3.88kHz 残余凸起
+        if (speakerMode == 1) { // 物理上扬 1012
+            dst.add(new float[]{460f,   2.0f, 0.90f, 0f});
+            dst.add(new float[]{1380f, -0.9f, 1.55f, 0f});
+            dst.add(new float[]{3600f,  2.1f, 1.45f, 0f});
+            dst.add(new float[]{5400f, -2.0f, 2.55f, 0f});
+            dst.add(new float[]{9550f,  3.0f, 2.75f, 0f});
+            dst.add(new float[]{12600f, -1.2f, 2.20f, 0f});
+        } else if (speakerMode == 2) { // 物理下扬 1115E
+            dst.add(new float[]{450f,  -2.4f, 0.90f, 0f});
+            dst.add(new float[]{885f,  -2.9f, 2.65f, 0f});
+            dst.add(new float[]{3880f, -3.1f, 1.95f, 0f});
+            dst.add(new float[]{5420f,  3.0f, 2.40f, 0f});
+            dst.add(new float[]{9600f, -2.6f, 2.55f, 0f});
+            dst.add(new float[]{11600f, 2.4f, 1.20f, 6f}); // HS_SLOPE
+        } else { // 对称模式 (asym=off)
+            dst.add(new float[]{455f,  -0.2f, 0.90f, 0f});
+            dst.add(new float[]{885f,  -1.5f, 2.60f, 0f});
+            dst.add(new float[]{3800f, -0.6f, 1.80f, 0f});
+            dst.add(new float[]{5410f,  0.6f, 2.40f, 0f});
+        }
+    }
+
+    static double evalBiquadSpecDb(double f, float[] b) {
+        int t = (int) b[3];
+        if (t == 0) return bell(f, b[0], b[1], b[2]);
+        if (t == 1 || t == 5) return lowShelf(f, b[0], b[1], b[2]);
+        if (t == 2 || t == 6) return highShelf(f, b[0], b[1], b[2]);
+        if (t == 3) return hpf2Db(f, b[0]);
+        if (t == 4) return lpfDb(f, b[0]);
+        return 0.0;
+    }
+
     static double preEqPhysicalDb(double f, int speakerMode, double hpfFc, String preset) {
         // speakerMode: 0=sym, 1=top(1012, f0=758Hz), 2=bottom(1115E, f0=714Hz)
         double fc = (hpfFc > 1.0 && speakerMode == 1) ? (hpfFc + 10.0) : hpfFc;
         double g = hpfDb(f, fc);
         if ("k1_evo".equals(preset)) {
-            // K1 进化版保持原版签名陷波不变
             if (speakerMode == 1) {
-                g += bell(f, 760.0, -5.8, 2.2) + bell(f, 560.0, -3.2, 1.6) + bell(f, 3600.0, -0.4, 1.4);
+                return g + bell(f, 760.0, -5.8, 2.2) + bell(f, 560.0, -3.2, 1.6) + bell(f, 3600.0, -0.4, 1.4);
             } else if (speakerMode == 2) {
-                g += bell(f, 715.0, -5.5, 2.2) + bell(f, 540.0, -3.5, 1.6);
-            } else {
-                g += bell(f, 735.0, -5.6, 2.1) + bell(f, 550.0, -3.4, 1.6);
+                return g + bell(f, 715.0, -5.5, 2.2) + bell(f, 540.0, -3.5, 1.6);
             }
-            return g;
+            return g + bell(f, 735.0, -5.6, 2.1) + bell(f, 550.0, -3.4, 1.6);
         }
-        // 其余 4 套预设配合串联前置的官方 OplusAudioX（已切上扬 766Hz/-4.8dB、下扬 707Hz/-5.1dB）
-        // 改为残余物理校准比例，避免 714/758Hz 叠加出现 -12dB 过度深坑导致中频空心
-        double sf = 1.0, sm = 1.0;
-        if ("balanced".equals(preset)) { sf = 0.38; sm = 0.52; }
-        else if ("vocal".equals(preset)) { sf = 0.42; sm = 0.65; }
-        else if ("bass".equals(preset)) { sf = 0.56; sm = 0.72; }
-        else if ("punch".equals(preset)) { sf = 0.62; sm = 0.68; }
         if (speakerMode == 1) {
-            g += bell(f, 760.0, -5.8 * sf, 2.2) + bell(f, 560.0, -3.2 * sm, 1.6);
+            return g + bell(f, 460.0, 2.0, 0.90) + bell(f, 1380.0, -0.9, 1.55)
+                    + bell(f, 3600.0, 2.1, 1.45) + bell(f, 5400.0, -2.0, 2.55)
+                    + bell(f, 9550.0, 3.0, 2.75) + bell(f, 12600.0, -1.2, 2.20);
         } else if (speakerMode == 2) {
-            g += bell(f, 715.0, -5.5 * sf, 2.2) + bell(f, 540.0, -3.5 * sm, 1.6);
-        } else {
-            g += bell(f, 735.0, -5.6 * sf, 2.1) + bell(f, 550.0, -3.4 * sm, 1.6);
+            return g + bell(f, 450.0, -2.4, 0.90) + bell(f, 885.0, -2.9, 2.65)
+                    + bell(f, 3880.0, -3.1, 1.95) + bell(f, 5420.0, 3.0, 2.40)
+                    + bell(f, 9600.0, -2.6, 2.55) + highShelf(f, 11600.0, 2.4, 1.20);
         }
-        return g;
+        return g + bell(f, 455.0, -0.2, 0.90) + bell(f, 885.0, -1.5, 2.60)
+                + bell(f, 3800.0, -0.6, 1.80) + bell(f, 5410.0, 0.6, 2.40);
     }
 
     static double lpfDb(double f, double fc) {
@@ -821,84 +966,121 @@ public class DynEqService {
         return out;
     }
 
+    static void appendPostPresetBiquads(List<float[]> dst, String preset) {
+        switch (preset) {
+            case "bass":
+                // 澎湃低音（一加13 实测重构·暖厚重低频倾斜）：强推 170/285Hz 鼓腔弹性 + 挖除 780Hz 浑浊 + 柔化高频不刺耳
+                dst.add(new float[]{170f,   6.8f, 0.95f, 0f});
+                dst.add(new float[]{285f,   4.8f, 1.10f, 0f});
+                dst.add(new float[]{780f,  -2.4f, 1.30f, 0f});
+                dst.add(new float[]{2250f,  0.8f, 1.35f, 0f});
+                dst.add(new float[]{3800f, -1.5f, 1.40f, 0f});
+                dst.add(new float[]{9500f, -2.2f, 1.10f, 6f});
+                break;
+            case "balanced":
+                // 均衡自然（一加13 实测监听平直）：补平 210/390Hz 低频滚降 + 压平 1050Hz 鼻音峰 + 填补 2.25k/5.5k/8.95k 实测洼地
+                dst.add(new float[]{210f,   4.2f, 0.98f, 0f});
+                dst.add(new float[]{390f,   2.0f, 1.10f, 0f});
+                dst.add(new float[]{1050f, -1.0f, 1.50f, 0f});
+                dst.add(new float[]{2250f,  2.0f, 1.25f, 0f});
+                dst.add(new float[]{5500f,  2.0f, 2.00f, 0f});
+                dst.add(new float[]{8950f,  3.2f, 1.50f, 0f});
+                dst.add(new float[]{12200f, 1.2f, 1.15f, 6f});
+                break;
+            case "punch":
+                // 高能饱满（一加13 实测重构·经典 Hi-Fi V-Shape 现场）：紧实鼓点冲击 + 中频主动后退拉宽声场 + 亮透高频空气感
+                dst.add(new float[]{185f,   6.0f, 1.00f, 0f});
+                dst.add(new float[]{310f,   2.8f, 1.15f, 0f});
+                dst.add(new float[]{950f,  -3.0f, 1.25f, 0f});
+                dst.add(new float[]{1550f, -1.8f, 1.35f, 0f});
+                dst.add(new float[]{5400f,  3.2f, 1.50f, 0f});
+                dst.add(new float[]{8800f,  5.2f, 1.40f, 0f});
+                dst.add(new float[]{12000f, 3.5f, 1.15f, 6f});
+                break;
+            case "vocal":
+                // 清澈人声（一加13 实测重构·播客/听书倒 V 聚焦）：收紧低频去轰鸣 + 大幅推前 1.9k-2.85k 口型结像 + 强压齿音零疲劳
+                dst.add(new float[]{180f,  -2.2f, 1.05f, 0f});
+                dst.add(new float[]{420f,  -2.4f, 1.30f, 0f});
+                dst.add(new float[]{1900f,  3.8f, 1.20f, 0f});
+                dst.add(new float[]{2850f,  4.2f, 1.35f, 0f});
+                dst.add(new float[]{6500f, -2.8f, 1.70f, 0f});
+                dst.add(new float[]{11000f,-3.2f, 1.15f, 6f});
+                break;
+            case "k1_evo":
+            default:
+                // K1 进化版保持 100% 原汁原味
+                dst.add(new float[]{188f,   5.8f, 1.35f, 0f});
+                dst.add(new float[]{340f,   0.8f, 1.80f, 0f});
+                dst.add(new float[]{1950f,  3.2f, 1.45f, 0f});
+                dst.add(new float[]{3300f,  3.8f, 1.90f, 0f});
+                dst.add(new float[]{4500f,  1.0f, 2.80f, 0f});
+                dst.add(new float[]{5350f, -3.4f, 2.40f, 0f});
+                dst.add(new float[]{8000f,  5.4f, 1.65f, 0f});
+                dst.add(new float[]{13000f, 2.0f, 1.30f, 6f});
+                break;
+        }
+    }
+
     static double postEqPresetDb(double f, String preset) {
         switch (preset) {
             case "bass":
-                // 澎湃低音（协同 OplusAudioX）：152Hz+255Hz 双峰弹性下潜 + 温和过渡原厂 337Hz 洼地 + 避免 5.4kHz 双重深切 + 8.8kHz 补空气感
-                return bell(f, 152.0, 6.6, 1.20)
-                        + bell(f, 255.0, 3.4, 1.35)
-                        + bell(f, 2050.0, 2.0, 1.25)
-                        + bell(f, 3300.0, 1.4, 1.55)
-                        + bell(f, 5450.0, -0.8, 2.2)
-                        + bell(f, 8800.0, 3.0, 1.40)
-                        + highShelf(f, 12200.0, 1.2, 1.2);
+                return bell(f, 170.0, 6.8, 0.95) + bell(f, 285.0, 4.8, 1.10) + bell(f, 780.0, -2.4, 1.30)
+                        + bell(f, 2250.0, 0.8, 1.35) + bell(f, 3800.0, -1.5, 1.40)
+                        + highShelf(f, 9500.0, -2.2, 1.10);
             case "balanced":
-                // 均衡自然（协同 OplusAudioX）：消除 714/758Hz 双挖空心，补回原厂 8.9kHz 衰减，155Hz–12kHz 平顺耐听
-                return bell(f, 182.0, 3.4, 1.25)
-                        + bell(f, 285.0, 1.0, 1.40)
-                        + bell(f, 1950.0, 1.6, 1.15)
-                        + bell(f, 3200.0, 1.1, 1.45)
-                        + bell(f, 5500.0, -0.6, 2.2)
-                        + bell(f, 8900.0, 3.2, 1.35)
-                        + highShelf(f, 12200.0, 1.4, 1.2);
+                return bell(f, 210.0, 4.2, 0.98) + bell(f, 390.0, 2.0, 1.10) + bell(f, 1050.0, -1.0, 1.50)
+                        + bell(f, 2250.0, 2.0, 1.25) + bell(f, 5500.0, 2.0, 2.00)
+                        + bell(f, 8950.0, 3.2, 1.50) + highShelf(f, 12200.0, 1.2, 1.15);
             case "punch":
-                // 高能饱满（协同 OplusAudioX）：紧实鼓点 + 饱满中低频鼓腔 + 鲜活人声与 8.6kHz 通透亮度
-                return bell(f, 172.0, 6.2, 1.22)
-                        + bell(f, 290.0, 2.2, 1.40)
-                        + bell(f, 2250.0, 3.2, 1.20)
-                        + bell(f, 3500.0, 1.5, 1.55)
-                        + bell(f, 5450.0, -1.0, 2.2)
-                        + bell(f, 8600.0, 4.2, 1.40)
-                        + highShelf(f, 12200.0, 1.8, 1.2);
+                return bell(f, 185.0, 6.0, 1.00) + bell(f, 310.0, 2.8, 1.15)
+                        + bell(f, 950.0, -3.0, 1.25) + bell(f, 1550.0, -1.8, 1.35)
+                        + bell(f, 5400.0, 3.2, 1.50) + bell(f, 8800.0, 5.2, 1.40) + highShelf(f, 12000.0, 3.5, 1.15);
             case "vocal":
-                // 清澈人声（协同 OplusAudioX）：去 500Hz 胸腔浑浊同时保留人声厚度，不再过度双切 5.4k/9k 导致闷暗
-                return bell(f, 195.0, 1.2, 1.35)
-                        + bell(f, 275.0, 1.4, 1.40)
-                        + bell(f, 1750.0, 2.6, 1.25)
-                        + bell(f, 2950.0, 3.0, 1.55)
-                        + bell(f, 5600.0, -1.1, 2.2)
-                        + bell(f, 8900.0, 1.0, 1.40)
-                        + highShelf(f, 11800.0, -1.4, 1.2);
+                return bell(f, 180.0, -2.2, 1.05) + bell(f, 420.0, -2.4, 1.30)
+                        + bell(f, 1900.0, 3.8, 1.20) + bell(f, 2850.0, 4.2, 1.35)
+                        + bell(f, 6500.0, -2.8, 1.70) + highShelf(f, 11000.0, -3.2, 1.15);
             case "k1_evo":
             default:
-                return bell(f, 188.0, 5.8, 1.35)
-                        + bell(f, 340.0, 0.8, 1.8)
-                        + bell(f, 1950.0, 3.2, 1.45)
-                        + bell(f, 3300.0, 3.8, 1.9)
-                        + bell(f, 4500.0, 1.0, 2.8)
-                        + bell(f, 5350.0, -3.4, 2.4)
-                        + bell(f, 8000.0, 5.4, 1.65)
-                        + highShelf(f, 13000.0, 2.0, 1.3);
+                return bell(f, 188.0, 5.8, 1.35) + bell(f, 340.0, 0.8, 1.8)
+                        + bell(f, 1950.0, 3.2, 1.45) + bell(f, 3300.0, 3.8, 1.9)
+                        + bell(f, 4500.0, 1.0, 2.8) + bell(f, 5350.0, -3.4, 2.4)
+                        + bell(f, 8000.0, 5.4, 1.65) + highShelf(f, 13000.0, 2.0, 1.3);
         }
     }
 
     static ComputedDsp computeDsp(EngineConfig cfg, int volIdx, int maxVol, int rotation) {
+        return computeDsp(cfg, volIdx, maxVol, rotation, false);
+    }
+
+    static ComputedDsp computeDsp(EngineConfig cfg, int volIdx, int maxVol, int rotation, boolean externalRoute) {
         ComputedDsp out = new ComputedDsp();
         out.frameMs = cfg.frameMs;
-        // 旋转 180(2) 或 270(3) 度时，OnePlus 13 HAL 会执行声道对调（resourcemanager.xml: cmds=0x02）
-        out.swapped = (rotation == 2 || rotation == 3);
+        out.externalRoute = externalRoute;
+        // 旋转 180(2) 或 270(3) 度时，OnePlus 13 HAL 会执行声道对调（仅内置扬声器需要镜像补偿）
+        out.swapped = !externalRoute && (rotation == 2 || rotation == 3);
+        out.isLandscape = !externalRoute && (rotation == 1 || rotation == 3);
 
         // 归一化音量到 0..160 标尺
         float v160 = (maxVol > 0) ? (volIdx * 160f / maxVol) : 110f;
         v160 = clamp(v160, 0f, 160f);
 
         // ---- 1. 软推力与音量自适应参数 ----
-        float driveIn = (cfg.drive == 0) ? 0.0f : (cfg.drive == 1 ? 1.5f : 2.8f);
-        float driveMk = (cfg.drive == 0) ? -1.0f : (cfg.drive == 1 ? 0.0f : 1.2f);
-        if ("punch".equals(cfg.preset)) {
+        float driveIn = externalRoute ? 0.0f : ((cfg.drive == 0) ? 0.0f : (cfg.drive == 1 ? 1.5f : 2.8f));
+        float driveMk = externalRoute ? 0.0f : ((cfg.drive == 0) ? -1.0f : (cfg.drive == 1 ? 0.0f : 1.2f));
+        if (!externalRoute && "punch".equals(cfg.preset)) {
             driveIn += 0.6f;
             driveMk += 0.6f;
         }
-        float baseHpf = cfg.hpfHz;
-        if ("vocal".equals(cfg.preset) && baseHpf > 0f && baseHpf < 135f) {
+        float baseHpf = externalRoute ? 0f : cfg.hpfHz;
+        if (!externalRoute && "vocal".equals(cfg.preset) && baseHpf > 0f && baseHpf < 135f) {
             baseHpf = 135f;
-        } else if ("bass".equals(cfg.preset) && baseHpf > 95f) {
+        } else if (!externalRoute && "bass".equals(cfg.preset) && baseHpf > 95f) {
             baseHpf = Math.max(95f, baseHpf - 20f); // 澎湃低音模式放宽下潜至 95Hz，仍过滤无效直流
         }
 
         float effHpf = baseHpf;
         float effInGain = driveIn;
-        float effLimThr = -3.0f;
+        float effLimThr = externalRoute ? -1.0f : -3.0f;
         float lowFactor = 0f;
         float hiFactor = 0f;
 
@@ -914,8 +1096,20 @@ public class DynEqService {
                 effLimThr = -3.0f - ("bass".equals(cfg.preset) ? 6.2f : 6.0f) * hiFactor;
             }
         }
+        if ("night".equals(cfg.mbcMode) && cfg.mbcEnabled) {
+            effLimThr = Math.max(-10.5f, effLimThr - 1.8f);
+        }
+        // 横/竖屏独立声道平衡（对称 ±0.5*bal，保持总响度与动态余量稳定）
+        // 横屏下 ch0 始终为观感左侧（HAL 已处理 270° 镜像）；竖屏下正值偏向物理上扬 1012
+        float balDeltaCh0 = out.isLandscape
+                ? (0.5f * cfg.balLand)
+                : ((out.swapped ? -0.5f : 0.5f) * cfg.balPort);
         out.inputGainDb = effInGain;
+        out.inputGainDbCh0 = clamp(effInGain + balDeltaCh0, -20f, 14f);
+        out.inputGainDbCh1 = clamp(effInGain - balDeltaCh0, -20f, 14f);
         out.effectiveHpfHz = effHpf;
+        out.lowFactor = lowFactor;
+        out.hiFactor = hiFactor;
 
         // ---- 2. Limiter 参数 ----
         if (cfg.limiterOverride) {
@@ -934,6 +1128,20 @@ public class DynEqService {
         if (cfg.mbcEnabled) {
             if (!cfg.customMbc.isEmpty()) {
                 out.mbcBands.addAll(cfg.customMbc);
+            } else if ("night".equals(cfg.mbcMode)) {
+                // 夜间均衡：收窄动态范围，低声对白听得清、突发爆炸/重鼓不吵人
+                out.mbcBands.add(new float[]{280f,   -26.0f, 3.6f, 5.0f,  90.0f, 10.0f, 0f, 1.2f + driveMk * 0.4f});
+                out.mbcBands.add(new float[]{900f,   -28.0f, 3.8f, 6.0f, 100.0f, 10.0f, 0f, 0.6f + driveMk * 0.2f});
+                out.mbcBands.add(new float[]{3600f,  -26.0f, 3.8f, 4.0f,  85.0f, 12.0f, 0f, 2.6f + driveMk * 0.5f});
+                out.mbcBands.add(new float[]{6800f,  -27.0f, 4.2f, 2.0f,  60.0f,  8.0f, 0f, 0.4f + driveMk * 0.2f});
+                out.mbcBands.add(new float[]{24000f, -28.0f, 3.5f, 3.0f,  75.0f,  8.0f, 0f, 0.6f + driveMk * 0.2f});
+            } else if ("cinema".equals(cfg.mbcMode)) {
+                // 影院对白：突出 900-3600Hz 电影人声，10ms 放过低频冲击同时稳住大动态峰值
+                out.mbcBands.add(new float[]{280f,   -19.5f, 3.0f, 10.0f, 85.0f,  8.0f, 0f, 2.2f + driveMk * 0.6f});
+                out.mbcBands.add(new float[]{900f,   -23.5f, 2.8f,  7.0f, 85.0f,  9.0f, 0f, 0.0f + driveMk * 0.2f});
+                out.mbcBands.add(new float[]{3600f,  -21.0f, 2.6f,  4.5f, 80.0f, 11.0f, 0f, 3.4f + driveMk * 0.8f});
+                out.mbcBands.add(new float[]{6800f,  -20.0f, 3.2f,  2.2f, 50.0f,  7.0f, 0f, 0.8f + driveMk * 0.3f});
+                out.mbcBands.add(new float[]{24000f, -22.0f, 2.4f,  3.5f, 65.0f,  8.0f, 0f, 1.2f + driveMk * 0.4f});
             } else if ("bass".equals(cfg.preset)) {
                 // 澎湃低音专用 5 段 MBC：低频 8ms 放过鼓头瞬态 + +2.8dB 弹性补偿
                 out.mbcBands.add(new float[]{280f,   -16.5f, 2.3f, 8.0f, 70.0f,  8.0f, 0f, 2.8f + driveMk * 0.8f});
@@ -942,7 +1150,7 @@ public class DynEqService {
                 out.mbcBands.add(new float[]{6800f,  -19.0f, 2.8f, 2.5f, 45.0f,  6.0f, 0f, 0.8f + driveMk * 0.4f});
                 out.mbcBands.add(new float[]{24000f, -21.0f, 2.0f, 4.0f, 60.0f,  8.0f, 0f, 1.0f + driveMk * 0.5f});
             } else {
-                // 经真机 DPFrequency 数学仿真标定的 5 段软拐点 MBC
+                // 标准 5 段软拐点 MBC
                 out.mbcBands.add(new float[]{280f,   -17.0f, 2.2f, 6.0f, 65.0f,  8.0f, 0f, 1.8f + driveMk * 0.7f});
                 out.mbcBands.add(new float[]{900f,   -22.0f, 2.5f, 8.0f, 80.0f,  8.0f, 0f, 0.0f + driveMk * 0.2f});
                 out.mbcBands.add(new float[]{3600f,  -16.5f, 2.0f, 6.0f, 75.0f, 10.0f, 0f, 2.2f + driveMk * 1.0f});
@@ -992,19 +1200,54 @@ public class DynEqService {
             }
         }
 
-        // 决定 Ch0 与 Ch1 对应的物理喇叭（0=对称, 1=上扬1012, 2=下扬1115E）
-        int modeCh0 = !cfg.asym ? 0 : (out.swapped ? 2 : 1);
-        int modeCh1 = !cfg.asym ? 0 : (out.swapped ? 1 : 2);
+        // 决定 Ch0 与 Ch1 对应的物理喇叭（0=对称/外接, 1=上扬1012, 2=下扬1115E）
+        int modeCh0 = (externalRoute || !cfg.asym) ? 0 : (out.swapped ? 2 : 1);
+        int modeCh1 = (externalRoute || !cfg.asym) ? 0 : (out.swapped ? 1 : 2);
+        out.modeCh0 = modeCh0;
+        out.modeCh1 = modeCh1;
+        out.canUseNative = !(isCustomPreset(cfg.preset) && !cfg.customIsPeq && cfg.customFreq.length > 0);
+        out.biquadsCh0 = new ArrayList<>();
+        out.biquadsCh1 = new ArrayList<>();
+        if (!externalRoute && (customInterp == null || cfg.asym)) {
+            appendPreEqBiquads(out.biquadsCh0, modeCh0, cfg.preset);
+            appendPreEqBiquads(out.biquadsCh1, modeCh1, cfg.preset);
+        }
+        List<float[]> sharedPost = new ArrayList<>();
+        if (customInterp != null && cfg.customIsPeq) {
+            for (int i = 0; i < cfg.customFreq.length; i++) {
+                sharedPost.add(new float[]{cfg.customFreq[i], cfg.customGain[i], cfg.customQ[i], (float) cfg.customType[i]});
+            }
+        } else if (customInterp == null) {
+            appendPostPresetBiquads(sharedPost, cfg.preset);
+        }
+        if (lowFactor > 0f) {
+            sharedPost.add(new float[]{"bass".equals(cfg.preset) ? 165f : 185f,
+                    lowFactor * ("bass".equals(cfg.preset) ? 2.2f : 2.5f), 1.1f, 0f});
+            sharedPost.add(new float[]{8200f, lowFactor * 1.4f, 1.2f, 0f});
+        } else if (hiFactor > 0f) {
+            sharedPost.add(new float[]{"bass".equals(cfg.preset) ? 155f : 175f,
+                    -hiFactor * ("bass".equals(cfg.preset) ? 2.8f : 2.2f), 1.1f, 0f});
+            sharedPost.add(new float[]{8000f, -hiFactor * 0.8f, 1.4f, 0f});
+        }
+        if (Math.abs(cfg.bassTrim) > 0.01f) sharedPost.add(new float[]{190f, cfg.bassTrim, 1.05f, 0f});
+        if (Math.abs(cfg.midTrim) > 0.01f) sharedPost.add(new float[]{2200f, cfg.midTrim, 0.85f, 0f});
+        if (Math.abs(cfg.trebleTrim) > 0.01f) sharedPost.add(new float[]{6500f, cfg.trebleTrim, 1.0f, 6f});
+        for (float[] b : sharedPost) {
+            if (out.biquadsCh0.size() < NATIVE_MAX_BIQUADS) out.biquadsCh0.add(b);
+            if (out.biquadsCh1.size() < NATIVE_MAX_BIQUADS) out.biquadsCh1.add(b);
+        }
 
         for (int i = 0; i < n; i++) {
             double f = grid.centerHz[i];
 
-            // PreEq：物理喇叭校正（在 custom 模式下仅做次声高通 + 轻微非对称微差，避免重复叠加用户自己的 650Hz 凹口）
-            if (customInterp != null) {
-                double hp0 = hpfDb(f, (effHpf > 1.0 && modeCh0 == 1) ? effHpf + 10.0 : effHpf);
-                double hp1 = hpfDb(f, (effHpf > 1.0 && modeCh1 == 1) ? effHpf + 10.0 : effHpf);
-                out.preCh0[i] = (float) clamp((float) hp0, -24f, 12f);
-                out.preCh1[i] = (float) clamp((float) hp1, -24f, 12f);
+            // PreEq：物理喇叭校正（耳机/外接模式完全直通 0 dB；扬声器下开启校准时自定义槽位同样接入双麦校准）
+            if (externalRoute) {
+                out.preCh0[i] = 0f;
+                out.preCh1[i] = 0f;
+            } else if (customInterp != null && !cfg.asym) {
+                double hp = clamp((float) hpfDb(f, effHpf), -24f, 12f);
+                out.preCh0[i] = (float) hp;
+                out.preCh1[i] = (float) hp;
             } else {
                 out.preCh0[i] = (float) clamp((float) preEqPhysicalDb(f, modeCh0, effHpf, cfg.preset), -24f, 12f);
                 out.preCh1[i] = (float) clamp((float) preEqPhysicalDb(f, modeCh1, effHpf, cfg.preset), -24f, 12f);
@@ -1052,8 +1295,9 @@ public class DynEqService {
         bb.setPreferredFrameDuration((float) d.frameMs);
 
         for (int c = 0; c < CHANNELS; c++) {
+            float chInGain = (c == 0) ? d.inputGainDbCh0 : d.inputGainDbCh1;
             DynamicsProcessing.Channel ch = new DynamicsProcessing.Channel(
-                    d.inputGainDb, true, bands, mbcN > 0, mbcN, true, bands, d.limEnabled);
+                    chInGain, true, bands, mbcN > 0, mbcN, true, bands, d.limEnabled);
 
             float[] pre = (c == 0) ? d.preCh0 : d.preCh1;
             float[] post = (c == 0) ? d.postCh0 : d.postCh1;
@@ -1091,8 +1335,10 @@ public class DynEqService {
         int bands = d.bandCount;
         int mbcN = d.mbcEnabled ? d.mbcBands.size() : 0;
         for (int c = 0; c < CHANNELS; c++) {
-            if (prev == null || Math.abs(prev.inputGainDb - d.inputGainDb) > 0.01f) {
-                dp.setInputGainbyChannel(c, d.inputGainDb);
+            float chIn = (c == 0) ? d.inputGainDbCh0 : d.inputGainDbCh1;
+            float pIn = (prev == null) ? Float.NaN : ((c == 0) ? prev.inputGainDbCh0 : prev.inputGainDbCh1);
+            if (prev == null || Math.abs(pIn - chIn) > 0.01f) {
+                dp.setInputGainbyChannel(c, chIn);
             }
             float[] pre = (c == 0) ? d.preCh0 : d.preCh1;
             float[] post = (c == 0) ? d.postCh0 : d.postCh1;
@@ -1131,6 +1377,222 @@ public class DynEqService {
     }
 
     // -------------------------------------------------------------------------
+    // 原生 C++ 时域低延迟 AIDL 引擎桥接 (libspkeqaidl.so, 1.5 ms 前瞻限幅)
+    // -------------------------------------------------------------------------
+    static final class NativeBackend {
+        AudioEffect effect = null;
+        int seq = 0;
+        int failStreak = 0;
+        long lastQueryMs = 0;
+        boolean cachedRegistered = false;
+        long retryAfterMs = 0;
+        String lastError = "";
+
+        boolean isRegistered(boolean force) {
+            long now = System.currentTimeMillis();
+            if (!force && now - lastQueryMs < 8000L) return cachedRegistered;
+            lastQueryMs = now;
+            try {
+                AudioEffect.Descriptor[] list = AudioEffect.queryEffects();
+                boolean found = false;
+                if (list != null) {
+                    for (AudioEffect.Descriptor d : list) {
+                        if (d != null && NATIVE_IMPL_UUID.equals(d.uuid)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (found != cachedRegistered) {
+                    cachedRegistered = found;
+                    if (found) {
+                        failStreak = 0;
+                        retryAfterMs = 0;
+                    }
+                }
+            } catch (Throwable t) {
+                cachedRegistered = false;
+            }
+            return cachedRegistered;
+        }
+
+        static int fnv1a32(byte[] data, int len) {
+            int h = 0x811c9dc5;
+            for (int i = 0; i < len; i++) {
+                h ^= (data[i] & 0xff);
+                h *= 0x01000193;
+            }
+            return h;
+        }
+
+        static byte[] encodeParams(EngineConfig cfg, ComputedDsp d, int seqNum) {
+            ByteBuffer bb = ByteBuffer.allocate(NATIVE_PARAM_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+            int flags = 1; // SPKEQ_FLAG_ENABLED
+            if (d.mbcEnabled && d.mbcBands != null && !d.mbcBands.isEmpty()) flags |= (1 << 1);
+            if (d.limEnabled) flags |= (1 << 2);
+            if (d.isLandscape) flags |= (1 << 3);
+
+            bb.putInt(0x53504B33); // "SPK3"
+            bb.putInt(1);          // version
+            bb.putInt(seqNum);
+            bb.putInt(flags);
+
+            bb.putFloat(d.inputGainDbCh0);
+            bb.putFloat(d.inputGainDbCh1);
+            float hpL = (d.effectiveHpfHz > 1f && d.modeCh0 == 1) ? (d.effectiveHpfHz + 10f) : d.effectiveHpfHz;
+            float hpR = (d.effectiveHpfHz > 1f && d.modeCh1 == 1) ? (d.effectiveHpfHz + 10f) : d.effectiveHpfHz;
+            bb.putFloat(hpL);
+            bb.putFloat(hpR);
+
+            float vb = clamp(cfg.vbass / 100f, 0f, 1f);
+            // 高音量自动轻微收敛虚拟低音，防止小喇叭在 140+/160 过载
+            if (d.hiFactor > 0f) vb *= (1f - 0.35f * d.hiFactor);
+            bb.putFloat(vb);
+            bb.putFloat(d.isLandscape ? clamp(cfg.width / 100f, 0f, 1f) : 0f);
+            bb.putFloat(d.limThresholdDb);
+            bb.putFloat(d.limAttackMs);
+            bb.putFloat(d.limReleaseMs);
+            bb.putFloat(d.limRatio);
+
+            List<float[]> eqL = (d.biquadsCh0 != null) ? d.biquadsCh0 : Collections.emptyList();
+            List<float[]> eqR = (d.biquadsCh1 != null) ? d.biquadsCh1 : Collections.emptyList();
+            int nL = Math.min(eqL.size(), NATIVE_MAX_BIQUADS);
+            int nR = Math.min(eqR.size(), NATIVE_MAX_BIQUADS);
+            int nM = (d.mbcEnabled && d.mbcBands != null) ? Math.min(d.mbcBands.size(), NATIVE_MAX_MBC) : 0;
+            bb.putInt(nL);
+            bb.putInt(nR);
+            bb.putInt(nM);
+            bb.putInt(0);
+
+            for (int i = 0; i < NATIVE_MAX_BIQUADS; i++) {
+                if (i < nL) {
+                    float[] b = eqL.get(i);
+                    bb.putFloat(b[0]); bb.putFloat(b[1]); bb.putFloat(b[2]); bb.putInt((int) b[3]);
+                } else {
+                    bb.putFloat(0f); bb.putFloat(0f); bb.putFloat(1f); bb.putInt(0);
+                }
+            }
+            for (int i = 0; i < NATIVE_MAX_BIQUADS; i++) {
+                if (i < nR) {
+                    float[] b = eqR.get(i);
+                    bb.putFloat(b[0]); bb.putFloat(b[1]); bb.putFloat(b[2]); bb.putInt((int) b[3]);
+                } else {
+                    bb.putFloat(0f); bb.putFloat(0f); bb.putFloat(1f); bb.putInt(0);
+                }
+            }
+            for (int i = 0; i < NATIVE_MAX_MBC; i++) {
+                if (i < nM) {
+                    float[] m = d.mbcBands.get(i);
+                    for (int k = 0; k < 8; k++) bb.putFloat(m[k]);
+                } else {
+                    for (int k = 0; k < 8; k++) bb.putFloat(0f);
+                }
+            }
+            byte[] arr = bb.array();
+            int crc = fnv1a32(arr, NATIVE_PARAM_BYTES - 4);
+            bb.putInt(crc);
+            return arr;
+        }
+
+        boolean writeParams(EngineConfig cfg, ComputedDsp d) {
+            try {
+                File out = new File(NATIVE_PARAMS_PATH);
+                File parent = out.getParentFile();
+                if (parent == null || !parent.isDirectory()) {
+                    lastError = "no_vendor_audio_dir";
+                    return false;
+                }
+                int nextSeq = ++seq;
+                if (nextSeq <= 0) nextSeq = seq = 1;
+                byte[] payload = encodeParams(cfg, d, nextSeq);
+                File tmp = new File(NATIVE_PARAMS_PATH + ".tmp");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(payload);
+                    fos.getFD().sync();
+                }
+                try { android.system.Os.chmod(tmp.getAbsolutePath(), 0644); } catch (Throwable ignored) {}
+                try { android.system.Os.chown(tmp.getAbsolutePath(), 1041, 1005); } catch (Throwable ignored) {}
+                if (!tmp.renameTo(out)) {
+                    try (FileOutputStream fos = new FileOutputStream(out)) {
+                        fos.write(payload);
+                        fos.getFD().sync();
+                    }
+                    try { android.system.Os.chmod(out.getAbsolutePath(), 0644); } catch (Throwable ignored) {}
+                    try { android.system.Os.chown(out.getAbsolutePath(), 1041, 1005); } catch (Throwable ignored) {}
+                    tmp.delete();
+                }
+                return true;
+            } catch (Throwable t) {
+                lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
+                return false;
+            }
+        }
+
+        boolean canAttempt(EngineConfig cfg, ComputedDsp d) {
+            if (!"auto".equals(cfg.engineMode)) return false;
+            if (!d.canUseNative || d.rawStaircase) return false;
+            if (new File(NATIVE_DISABLED_FLAG).exists()) return false;
+            if (failStreak >= 2 && System.currentTimeMillis() < retryAfterMs) return false;
+            return isRegistered(effect == null && failStreak == 0);
+        }
+
+        boolean attach(EngineConfig cfg, ComputedDsp d) {
+            release();
+            if (!writeParams(cfg, d)) {
+                recordFailure("writeParams:" + lastError);
+                return false;
+            }
+            try {
+                Constructor<AudioEffect> ctor = AudioEffect.class.getConstructor(
+                        UUID.class, UUID.class, int.class, int.class);
+                AudioEffect fx = ctor.newInstance(NATIVE_TYPE_UUID, NATIVE_IMPL_UUID, 0, SESSION);
+                int rc = fx.setEnabled(true);
+                if (rc != AudioEffect.SUCCESS) {
+                    fx.release();
+                    recordFailure("setEnabled=" + rc);
+                    return false;
+                }
+                effect = fx;
+                failStreak = 0;
+                lastError = "";
+                return true;
+            } catch (Throwable t) {
+                Throwable cause = (t.getCause() != null) ? t.getCause() : t;
+                recordFailure(cause.getClass().getSimpleName() + ":" + cause.getMessage());
+                return false;
+            }
+        }
+
+        boolean update(EngineConfig cfg, ComputedDsp d) {
+            return writeParams(cfg, d);
+        }
+
+        boolean isHealthy() {
+            if (effect == null) return false;
+            try {
+                return effect.getEnabled() && effect.hasControl();
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        void recordFailure(String msg) {
+            lastError = msg;
+            failStreak++;
+            retryAfterMs = System.currentTimeMillis() + (failStreak >= 2 ? 30000L : 3000L);
+            log("原生引擎暂不可用 (" + msg + ")，自动回退兼容 FFT 引擎");
+        }
+
+        void release() {
+            if (effect != null) {
+                try { effect.setEnabled(false); } catch (Throwable ignored) {}
+                try { effect.release(); } catch (Throwable ignored) {}
+                effect = null;
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // 系统探测（路由 + 媒体音量 + 屏幕旋转 + 活跃播放应用），反射句柄全部缓存
     // -------------------------------------------------------------------------
     static final class DeviceProbe {
@@ -1141,6 +1603,8 @@ public class DynEqService {
         Method mGetDevicesForAttr;
         Method mGetStreamVolume;
         Method mGetStreamMaxVolume;
+        Method mSetStreamVolume;
+        Method mGetMode;
         Method mGetActivePlaybackConfigs;
         Method mDevGetType;
         Method mApcGetClientUid;
@@ -1174,6 +1638,12 @@ public class DynEqService {
                     mGetDevicesForAttr = audioManager.getClass().getMethod("getDevicesForAttributes", aaCls);
                     mGetStreamVolume = audioManager.getClass().getMethod("getStreamVolume", int.class);
                     mGetStreamMaxVolume = audioManager.getClass().getMethod("getStreamMaxVolume", int.class);
+                    try {
+                        mSetStreamVolume = audioManager.getClass().getMethod("setStreamVolume", int.class, int.class, int.class);
+                    } catch (Throwable ignored) {}
+                    try {
+                        mGetMode = audioManager.getClass().getMethod("getMode");
+                    } catch (Throwable ignored) {}
                     try {
                         mGetActivePlaybackConfigs = audioManager.getClass().getMethod("getActivePlaybackConfigurations");
                     } catch (Throwable ignored) {}
@@ -1315,6 +1785,25 @@ public class DynEqService {
                 return m > 0 ? m : 160;
             } catch (Throwable t) {
                 return 160;
+            }
+        }
+
+        void setMusicVolume(int idx) {
+            if (!inited) init();
+            if (audioManager == null || mSetStreamVolume == null) return;
+            try {
+                int maxV = musicMaxVolume();
+                mSetStreamVolume.invoke(audioManager, 3, clampInt(idx, 0, maxV), 0);
+            } catch (Throwable ignored) {}
+        }
+
+        int audioMode() {
+            if (!inited) init();
+            if (audioManager == null || mGetMode == null) return AUDIO_MODE_NORMAL;
+            try {
+                return ((Integer) mGetMode.invoke(audioManager)).intValue();
+            } catch (Throwable t) {
+                return AUDIO_MODE_NORMAL;
             }
         }
 
@@ -1730,25 +2219,344 @@ public class DynEqService {
                 break;
             }
         }
-        return az && !cfg.mbcEnabled && cfg.hpfHz <= 0f
+        return az && !cfg.asym && !cfg.mbcEnabled && cfg.hpfHz <= 0f
+                && cfg.vbass <= 0 && cfg.width <= 0
+                && Math.abs(cfg.balPort) < 0.05f && Math.abs(cfg.balLand) < 0.05f
                 && Math.abs(cfg.bassTrim) < 0.01f
                 && Math.abs(cfg.midTrim) < 0.01f
                 && Math.abs(cfg.trebleTrim) < 0.01f;
     }
 
+    // -------------------------------------------------------------------------
+    // 状态栏常驻状态通知（ColorOS 原生 system(1000) 通知 + 2.5s 自动拉起守护）
+    // -------------------------------------------------------------------------
+    static final class StatusNotifier {
+        static final String TAG = "op13_spkeq_live";
+        static final int SHELL_UID = 2000;
+        static final int SHELL_NOTIF_ID = 2030;
+        static final int SYS_NOTIF_ID = 2031;
+        static final String SYS_CHANNEL_ID = "op13_spkeq_status";
+        static final String NOTIF_DEX_TMP = "/dev/op13_spkeq_notif.dex";
+        // 96x96 纯白透明单色 5 段均衡器状态栏小图标（自适应深/浅色状态栏反色）
+        static final String EQ_SMALL_B64 = ""
+                + "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABT0lEQVR42u3cQQ7CMAwF0dbq/a9cDoCE"
+                + "IAQS22+WrIgnbvpNxHEAAAAAANCJM+sXv+/7flrMeaZbT1Qp/qvPCfhD8bNKiErFzygh5SOoEgQQQAAI"
+                + "IACLuCTZhh1QKcmmE1AtyaYSUDHJpj0DVrPLGRSKv7bzQvHXSgjFXytBEJOECQABBICAnnyVhE00F3aA"
+                + "iebCDngnTVbuhJmdH7OLX70TZne+Q3hy5xOwqPijEgiQAwgAAQSAAAJAAAEggAAQQAAIIAAEEAACCMDx"
+                + "/q2HT29HEDBRwsjVlNhlJ2SXMLrea/RLvPr1v/r1xJnri112QleuXXaCtyAQQAAIIAAEENA8QP3z9bpd"
+                + "B/xinkNA4hTf9g+bdknxseOiO404Yred122+FDu1f8fh3rIzwCRVECMABBBAAAggoNj4INMrbroOqJak"
+                + "Uz6CJGkAAAAAwDAPvZmQul/GYx4AAAAASUVORK5CYII=";
+        static final String EQ_ICON_SPEC = "data:base64," + EQ_SMALL_B64;
+
+        String lastKey = "";
+        String lastTitle = "";
+        String lastBody = "";
+        boolean posted = false;
+        boolean channelSilenced = false;
+        boolean dexStaged = false;
+        long lastAliveCheckMs = 0L;
+        volatile boolean checkingAlive = false;
+
+        private Object getNotificationManager() {
+            try {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                Object binder = sm.getMethod("getService", String.class).invoke(null, "notification");
+                if (binder == null) return null;
+                Class<?> stub = Class.forName("android.app.INotificationManager$Stub");
+                return stub.getMethod("asInterface", Class.forName("android.os.IBinder")).invoke(null, binder);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private void ensureSilentChannel() {
+            if (channelSilenced) return;
+            try {
+                Object nm = getNotificationManager();
+                if (nm == null) return;
+                Method mGet = nm.getClass().getMethod("getNotificationChannelForPackage",
+                        String.class, int.class, String.class, String.class, boolean.class);
+                Object ch = mGet.invoke(nm, "com.android.shell", SHELL_UID, "shell_cmd", null, true);
+                if (ch != null) {
+                    ch.getClass().getMethod("setImportance", int.class).invoke(ch, 2);
+                    ch.getClass().getMethod("setSound", android.net.Uri.class, android.media.AudioAttributes.class)
+                            .invoke(ch, null, null);
+                    ch.getClass().getMethod("enableVibration", boolean.class).invoke(ch, false);
+                    ch.getClass().getMethod("enableLights", boolean.class).invoke(ch, false);
+                    Method mUpd = nm.getClass().getMethod("updateNotificationChannelForPackage",
+                            String.class, int.class, Class.forName("android.app.NotificationChannel"));
+                    mUpd.invoke(nm, "com.android.shell", SHELL_UID, ch);
+                    channelSilenced = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        private static String shQuote(String s) {
+            return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
+        }
+
+        static boolean postNativeAsSystem(String title, String body) {
+            try {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                Object binder = sm.getMethod("getService", String.class).invoke(null, "notification");
+                if (binder == null) return false;
+                Class<?> stub = Class.forName("android.app.INotificationManager$Stub");
+                Object nm = stub.getMethod("asInterface", Class.forName("android.os.IBinder")).invoke(null, binder);
+                if (nm == null) return false;
+
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                        SYS_CHANNEL_ID, "一加13 扬声器音效状态", 2);
+                ch.setSound(null, null);
+                ch.enableVibration(false);
+                ch.enableLights(false);
+                Class<?> plsCls = Class.forName("android.content.pm.ParceledListSlice");
+                Object slice = plsCls.getConstructor(List.class).newInstance(Collections.singletonList(ch));
+                nm.getClass().getMethod("createNotificationChannels", String.class, plsCls)
+                        .invoke(nm, "android", slice);
+
+                byte[] smallBytes = android.util.Base64.decode(EQ_SMALL_B64, android.util.Base64.DEFAULT);
+                android.graphics.drawable.Icon smallIcon =
+                        android.graphics.drawable.Icon.createWithData(smallBytes, 0, smallBytes.length);
+
+                android.app.Notification n = new android.app.Notification();
+                n.when = System.currentTimeMillis();
+                n.visibility = android.app.Notification.VISIBILITY_PUBLIC;
+                n.flags = android.app.Notification.FLAG_ONGOING_EVENT
+                        | android.app.Notification.FLAG_NO_CLEAR
+                        | android.app.Notification.FLAG_ONLY_ALERT_ONCE;
+                java.lang.reflect.Field fIcon = android.app.Notification.class.getDeclaredField("mSmallIcon");
+                fIcon.setAccessible(true);
+                fIcon.set(n, smallIcon);
+                java.lang.reflect.Field fCh = android.app.Notification.class.getDeclaredField("mChannelId");
+                fCh.setAccessible(true);
+                fCh.set(n, SYS_CHANNEL_ID);
+                if (n.extras == null) n.extras = new android.os.Bundle();
+                n.extras.putString("android.title", title);
+                n.extras.putString("android.text", body);
+                n.extras.putString("android.substName", "一加13 扬声器音效");
+
+                nm.getClass().getMethod("enqueueNotificationWithTag",
+                        String.class, String.class, String.class, int.class,
+                        android.app.Notification.class, int.class)
+                        .invoke(nm, "android", "android", TAG, SYS_NOTIF_ID, n, 0);
+                return true;
+            } catch (Throwable t) {
+                Throwable c = t.getCause() != null ? t.getCause() : t;
+                System.err.println("postNativeAsSystem err: " + c.getClass().getSimpleName() + ": " + c.getMessage());
+                return false;
+            }
+        }
+
+        private void ensureNotifDex() {
+            if (dexStaged && new File(NOTIF_DEX_TMP).exists()) return;
+            try {
+                String cp = System.getenv("CLASSPATH");
+                if (cp == null || cp.isEmpty()) cp = "/data/adb/modules/spk_eq_master/spk-eq.dex";
+                File src = new File(cp);
+                File dst = new File(NOTIF_DEX_TMP);
+                if (src.exists()) {
+                    try (FileInputStream fis = new FileInputStream(src);
+                         FileOutputStream fos = new FileOutputStream(dst)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
+                    }
+                    dst.setReadable(true, false);
+                    dexStaged = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        static boolean cancelNativeAsSystem() {
+            try {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                Object binder = sm.getMethod("getService", String.class).invoke(null, "notification");
+                if (binder == null) return false;
+                Class<?> stub = Class.forName("android.app.INotificationManager$Stub");
+                Object nm = stub.getMethod("asInterface", Class.forName("android.os.IBinder")).invoke(null, binder);
+                if (nm == null) return false;
+                Method mCancel = nm.getClass().getMethod("cancelNotificationWithTag",
+                        String.class, String.class, String.class, int.class, int.class);
+                mCancel.invoke(nm, "android", "android", TAG, SYS_NOTIF_ID, 0);
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        private void postAsShell(String title, String body) {
+            try {
+                ensureNotifDex();
+                String cmdStr = "CLASSPATH=" + NOTIF_DEX_TMP
+                        + " /system/bin/app_process /system/bin DynEqService --post-notif "
+                        + shQuote(title) + " " + shQuote(body);
+                ProcessBuilder pb = new ProcessBuilder("su", "1000", "-c", cmdStr);
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                StringBuilder out = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) out.append(line).append(' ');
+                }
+                int rc = p.waitFor();
+                if (rc == 0 && out.toString().contains("OK_NOTIF")) return;
+                // 回退到 cmd notification post
+                ensureSilentChannel();
+                String fb = "/system/bin/cmd notification post -i " + shQuote(EQ_ICON_SPEC)
+                        + " -t " + shQuote(title) + " " + TAG + " " + shQuote(body);
+                ProcessBuilder pb2 = new ProcessBuilder("su", "2000", "-c", fb);
+                pb2.redirectErrorStream(true);
+                Process p2 = pb2.start();
+                p2.waitFor();
+                ensureSilentChannel();
+            } catch (Throwable err) {
+                log("状态通知发送异常: " + err.getClass().getSimpleName() + ": " + err.getMessage());
+            }
+        }
+
+        private boolean isNotificationAlive() {
+            try {
+                ProcessBuilder pb = new ProcessBuilder("/system/bin/cmd", "notification", "list");
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (line.contains("|" + SYS_NOTIF_ID + "|" + TAG + "|")
+                                || line.contains("|" + SHELL_NOTIF_ID + "|" + TAG + "|")) {
+                            p.waitFor();
+                            return true;
+                        }
+                    }
+                }
+                p.waitFor();
+                return false;
+            } catch (Throwable ignored) {
+                return true;
+            }
+        }
+
+        static String presetZh(String p) {
+            if ("k1_evo".equals(p)) return "K1 进化版";
+            if ("bass".equals(p)) return "澎湃低音";
+            if ("balanced".equals(p)) return "均衡自然";
+            if ("punch".equals(p)) return "高能饱满";
+            if ("vocal".equals(p)) return "清澈人声";
+            if ("bypass".equals(p)) return "原厂直出";
+            if (p != null && p.startsWith("slot:")) return "自定义(" + p.substring(5) + ")";
+            return "自定义";
+        }
+
+        void update(boolean enabled, boolean active, String reason, String activeEngine,
+                    EngineConfig effCfg, ComputedDsp dsp,
+                    int routeType, int vol, int maxVol, int rotation) {
+            if (!enabled) {
+                if (posted) {
+                    posted = false;
+                    lastKey = "";
+                    clearAsync();
+                }
+                return;
+            }
+            int deg = (rotation & 3) * 90;
+            boolean isLand = (rotation == 1 || rotation == 3);
+            String orientZh = deg + "° " + (isLand ? (rotation == 3 ? "横屏镜像" : "横屏") : (rotation == 2 ? "倒置竖屏" : "竖屏"));
+            String stateZh;
+            if (active) {
+                stateZh = "音效生效 · " + presetZh(effCfg.preset);
+            } else if ("CALL_MODE".equals(reason)) {
+                stateZh = "通话/语音自动旁路";
+            } else if ("ROUTE_OFF".equals(reason)) {
+                stateZh = "已旁路(" + routeName(routeType) + ")";
+            } else if ("MASTER_OFF".equals(reason)) {
+                stateZh = "模块总开关已关闭";
+            } else if ("APP_BYPASS".equals(reason)) {
+                stateZh = "应用专属原厂直出";
+            } else {
+                stateZh = "已旁路(" + reason + ")";
+            }
+            String title = stateZh + " · " + orientZh;
+            String engZh = "native_iir".equals(activeEngine) ? "原生1.5ms"
+                    : ("compat_fft".equals(activeEngine) ? ("兼容" + effCfg.frameMs + "ms") : "待机");
+            String widthZh = (active && "native_iir".equals(activeEngine) && effCfg.width > 0)
+                    ? (isLand ? " · 横屏拓宽生效" : " · 竖屏拓宽收回") : "";
+            String body = "引擎:" + engZh + " | 音量:" + vol + "/" + maxVol + widthZh;
+            String key = title + "\n" + body;
+            lastTitle = title;
+            lastBody = body;
+            if (key.equals(lastKey)) {
+                long now = System.currentTimeMillis();
+                if (posted && !checkingAlive && (now - lastAliveCheckMs >= 2500L)) {
+                    lastAliveCheckMs = now;
+                    checkingAlive = true;
+                    final String rTitle = lastTitle;
+                    final String rBody = lastBody;
+                    Thread guard = new Thread(() -> {
+                        try {
+                            if (!isNotificationAlive()) {
+                                postAsShell(rTitle, rBody);
+                            }
+                        } finally {
+                            checkingAlive = false;
+                        }
+                    }, "spkeq-notify-guard");
+                    guard.setDaemon(true);
+                    guard.start();
+                }
+                return;
+            }
+            lastKey = key;
+            lastAliveCheckMs = System.currentTimeMillis();
+            posted = true;
+            final String fTitle = title;
+            final String fBody = body;
+            Thread t = new Thread(() -> postAsShell(fTitle, fBody), "spkeq-notify");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        void clearAsync() {
+            Thread t = new Thread(this::clearSync, "spkeq-notify-off");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        void clearSync() {
+            try {
+                ensureNotifDex();
+                ProcessBuilder pb = new ProcessBuilder("su", "1000", "-c",
+                        "CLASSPATH=" + NOTIF_DEX_TMP + " /system/bin/app_process /system/bin DynEqService --cancel-notif");
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                p.waitFor();
+            } catch (Throwable ignored) {}
+        }
+    }
+
     static void writeStatusJson(EngineConfig cfg, EngineConfig effCfg, AppRule activeRule,
                                 ComputedDsp dsp, PaController pa,
-                                boolean active, String reason, int routeType,
-                                int vol, int maxVol, int rotation) {
+                                boolean active, String reason, String bypassReason, int audioMode,
+                                String activeEngine, boolean nativeAvailable, boolean nativeFused,
+                                int routeType, int vol, int maxVol, int rotation) {
         try {
-            StringBuilder sb = new StringBuilder(2048);
+            StringBuilder sb = new StringBuilder(2600);
             sb.append("{\n");
             sb.append("  \"version\": \"").append(VERSION).append("\",\n");
             sb.append("  \"pid\": ").append(android.os.Process.myPid()).append(",\n");
             sb.append("  \"active\": ").append(active).append(",\n");
             sb.append("  \"reason\": \"").append(jsonEscape(reason)).append("\",\n");
+            sb.append("  \"bypassReason\": \"").append(jsonEscape(bypassReason)).append("\",\n");
+            sb.append("  \"audioMode\": ").append(audioMode).append(",\n");
+            sb.append("  \"notifyStatus\": ").append(cfg.notifyStatus).append(",\n");
+            sb.append("  \"engineMode\": \"").append(jsonEscape(cfg.engineMode)).append("\",\n");
+            sb.append("  \"activeEngine\": \"").append(jsonEscape(activeEngine)).append("\",\n");
+            sb.append("  \"nativeAvailable\": ").append(nativeAvailable).append(",\n");
+            sb.append("  \"nativeFused\": ").append(nativeFused).append(",\n");
+            sb.append(String.format(Locale.US, "  \"latencyMs\": %.1f,\n",
+                    "native_iir".equals(activeEngine) ? 1.5f : (float) effCfg.frameMs));
             sb.append("  \"routeType\": ").append(routeType).append(",\n");
             sb.append("  \"routeName\": \"").append(jsonEscape(routeName(routeType))).append("\",\n");
+            sb.append("  \"externalRoute\": ").append(dsp != null && dsp.externalRoute).append(",\n");
             sb.append("  \"masterOff\": ").append(cfg.forceOff).append(",\n");
             sb.append("  \"allDevices\": ").append(cfg.allDevices).append(",\n");
             sb.append("  \"preset\": \"").append(jsonEscape(cfg.preset)).append("\",\n");
@@ -1760,10 +2568,19 @@ public class DynEqService {
             sb.append("  \"activeAppLabel\": \"").append(jsonEscape(activeRule != null ? activeRule.label : "")).append("\",\n");
             sb.append("  \"activeAppTarget\": \"").append(jsonEscape(activeRule != null ? activeRule.target : "")).append("\",\n");
             sb.append("  \"activeAppFrameMs\": ").append(activeRule != null ? activeRule.frameMs : 0).append(",\n");
+            sb.append("  \"activeAppVolPct\": ").append(activeRule != null ? activeRule.volPct : -1).append(",\n");
+            sb.append("  \"activeAppMbcMode\": \"").append(jsonEscape(activeRule != null ? activeRule.mbcMode : "")).append("\",\n");
             sb.append("  \"drive\": ").append(cfg.drive).append(",\n");
+            sb.append("  \"vbass\": ").append(cfg.vbass).append(",\n");
+            sb.append("  \"width\": ").append(cfg.width).append(",\n");
             sb.append("  \"mbc\": ").append(cfg.mbcEnabled).append(",\n");
+            sb.append("  \"mbcMode\": \"").append(jsonEscape(cfg.mbcMode)).append("\",\n");
+            sb.append("  \"effectiveMbcMode\": \"").append(jsonEscape(effCfg.mbcMode)).append("\",\n");
             sb.append("  \"volAdapt\": ").append(cfg.volAdapt).append(",\n");
             sb.append("  \"asym\": ").append(cfg.asym).append(",\n");
+            sb.append(String.format(Locale.US, "  \"balPort\": %.1f,\n", cfg.balPort));
+            sb.append(String.format(Locale.US, "  \"balLand\": %.1f,\n", cfg.balLand));
+            sb.append("  \"isLandscape\": ").append(dsp != null && dsp.isLandscape).append(",\n");
             sb.append("  \"hpfHz\": ").append(Math.round(cfg.hpfHz)).append(",\n");
             sb.append("  \"frameMs\": ").append(cfg.frameMs).append(",\n");
             sb.append("  \"effectiveFrameMs\": ").append(effCfg.frameMs).append(",\n");
@@ -1835,6 +2652,22 @@ public class DynEqService {
     // 主事件循环
     // -------------------------------------------------------------------------
     public static void main(String[] args) {
+        // 独立工具模式：以 system(1000) 身份推送或撤销常驻状态通知
+        if (args != null && args.length >= 3 && "--post-notif".equals(args[0])) {
+            logToFile = false;
+            quietStdout = true;
+            boolean ok = StatusNotifier.postNativeAsSystem(args[1], args[2]);
+            System.out.println(ok ? "OK_NOTIF" : "ERR_NOTIF");
+            if (!ok) System.exit(1);
+            return;
+        }
+        if (args != null && args.length >= 1 && "--cancel-notif".equals(args[0])) {
+            logToFile = false;
+            quietStdout = true;
+            StatusNotifier.cancelNativeAsSystem();
+            System.out.println("OK_CANCEL");
+            return;
+        }
         // 独立工具模式：导出已安装可启动应用列表（不抢占 service.lock，不写 service.log）
         if (args != null && args.length > 0 && "--dump-apps".equals(args[0])) {
             logToFile = false;
@@ -1856,12 +2689,16 @@ public class DynEqService {
             System.out.println("已存在运行中的实例，退出");
             return;
         }
-        log("=== DynEqService " + VERSION + " 启动 (67+平滑段 / 5段软拐点MBC / ISO-226自适应 / 旋转声道补偿 / 应用专属音效) pid="
+        log("=== DynEqService " + VERSION + " 启动 (双引擎: 原生1.5ms时域IIR / 兼容FFT · 实测声学精校 · 虚拟低音 · 立体声拓宽 · 应用规则) pid="
                 + android.os.Process.myPid() + " ===");
 
         final DeviceProbe probe = new DeviceProbe();
         probe.init();
         PaController pa = new PaController();
+        final NativeBackend nativeFx = new NativeBackend();
+        final StatusNotifier notifier = new StatusNotifier();
+        log("原生引擎探测: registered=" + nativeFx.isRegistered(true)
+                + ", fused=" + new File(NATIVE_DISABLED_FLAG).exists());
 
         // 低优先级异步预热已安装应用列表缓存（仅当缺失或超过 24 小时）
         File cacheFile = new File(APPS_CACHE_JSON);
@@ -1881,6 +2718,7 @@ public class DynEqService {
         ComputedDsp lastDsp = null;
         String lastArch = null;
         String lastFullSig = null;
+        String activeEngine = "off";
         int lastRoute = Integer.MIN_VALUE;
         int lastVol = Integer.MIN_VALUE;
         int lastRot = Integer.MIN_VALUE;
@@ -1889,10 +2727,14 @@ public class DynEqService {
         AppRule lastMatchedRule = null;
         long lastMatchMs = 0;
         String lastMatchLogKey = "";
+        int savedAppVol = -1;
+        String volOverridePkg = "";
 
-        // 退出时优雅恢复硬件 PA 寄存器与释放 effect
+        // 退出时优雅恢复硬件 PA 寄存器、清理状态通知与释放 effect
         final DynamicsProcessing[] dpRef = new DynamicsProcessing[1];
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try { notifier.clearSync(); } catch (Throwable ignored) {}
+            try { nativeFx.release(); } catch (Throwable ignored) {}
             try { if (dpRef[0] != null) dpRef[0].release(); } catch (Throwable ignored) {}
             try { pa.revertToStock("shutdown"); } catch (Throwable ignored) {}
         }));
@@ -1901,19 +2743,15 @@ public class DynEqService {
             try {
                 long loopNow = System.currentTimeMillis();
                 EngineConfig cfg = loadConfig();
-                int rt = cfg.allDevices ? TYPE_BUILTIN_SPEAKER : probe.routeType();
-                boolean routeOk;
-                if (cfg.forceOff) {
-                    routeOk = false;
-                } else if (cfg.allDevices) {
-                    routeOk = true;
-                } else {
-                    routeOk = (rt == TYPE_BUILTIN_SPEAKER
-                            || rt == TYPE_BUILTIN_SPEAKER_SAFE
-                            || rt == -1);
-                }
-                if (!cfg.forceOff && !cfg.allDevices && rt != lastRoute) {
-                    log("路由变化 -> " + routeName(rt) + "(" + rt + ") " + (routeOk ? "生效" : "旁路"));
+                int rt = probe.routeType();
+                boolean isSpeaker = (rt == TYPE_BUILTIN_SPEAKER
+                        || rt == TYPE_BUILTIN_SPEAKER_SAFE
+                        || rt == -1);
+                boolean externalRoute = !isSpeaker;
+                boolean routeOk = !cfg.forceOff && (isSpeaker || cfg.allDevices);
+                if (!cfg.forceOff && rt != lastRoute) {
+                    log("路由变化 -> " + routeName(rt) + "(" + rt + ") "
+                            + (routeOk ? (externalRoute ? "耳机/外接纯净模式（已跳过扬声器校准）" : "生效") : "旁路"));
                     lastRoute = rt;
                 }
 
@@ -1951,60 +2789,109 @@ public class DynEqService {
                 }
 
                 String matchKey = (activeRule == null) ? ""
-                        : (activeRule.pkg + "->" + activeRule.target + "@" + activeRule.frameMs);
+                        : (activeRule.pkg + "->" + activeRule.target + "@" + activeRule.frameMs
+                           + "#v" + activeRule.volPct + "#m" + activeRule.mbcMode);
                 if (!matchKey.equals(lastMatchLogKey)) {
                     if (activeRule != null) {
                         log("APP匹配 " + activeRule.label + " (" + activeRule.pkg + ") -> "
-                                + activeRule.target + (activeRule.frameMs > 0 ? (" [" + activeRule.frameMs + "ms]") : ""));
+                                + activeRule.target
+                                + (activeRule.frameMs > 0 ? (" [" + activeRule.frameMs + "ms]") : "")
+                                + (activeRule.volPct >= 0 ? (" [vol=" + activeRule.volPct + "%]") : "")
+                                + (!activeRule.mbcMode.isEmpty() ? (" [mbc=" + activeRule.mbcMode + "]") : ""));
                     } else if (!lastMatchLogKey.isEmpty()) {
                         log("APP恢复默认 -> " + cfg.preset);
                     }
                     lastMatchLogKey = matchKey;
                 }
 
-                boolean appBypass = (activeRule != null && "bypass".equals(activeRule.target));
-                EngineConfig effCfg = (activeRule != null && !appBypass)
-                        ? cfg.deriveWith(activeRule.target, activeRule.frameMs)
-                        : cfg;
-
                 int vol = probe.musicVolume();
                 int maxVol = probe.musicMaxVolume();
-                int rot = effCfg.asym ? probe.rotation() : 0;
 
-                // 若在 custom / slot 模式下曲线为空或全 0（且无 MBC/HPF/微调），则视作旁路
+                // 应用专属目标音量覆盖（严格仅在内置扬声器生效，防止插耳机被外放音量吓耳）
+                if (activeRule != null && activeRule.volPct >= 0 && routeOk && isSpeaker) {
+                    if (!activeRule.pkg.equals(volOverridePkg)) {
+                        if (savedAppVol < 0) savedAppVol = vol;
+                        int targetIdx = clampInt(Math.round(activeRule.volPct * maxVol / 100f), 0, maxVol);
+                        probe.setMusicVolume(targetIdx);
+                        vol = targetIdx;
+                        volOverridePkg = activeRule.pkg;
+                        log("APP音量 " + activeRule.label + " -> " + activeRule.volPct + "% (" + targetIdx + "/" + maxVol + ")");
+                    }
+                } else if (!volOverridePkg.isEmpty()) {
+                    if (routeOk && isSpeaker && savedAppVol >= 0) {
+                        probe.setMusicVolume(savedAppVol);
+                        vol = savedAppVol;
+                        log("APP音量恢复 -> " + savedAppVol + "/" + maxVol);
+                    }
+                    savedAppVol = -1;
+                    volOverridePkg = "";
+                }
+
+                boolean appBypass = (activeRule != null && "bypass".equals(activeRule.target));
+                EngineConfig effCfg = (activeRule != null && !appBypass)
+                        ? cfg.deriveWith(activeRule.target, activeRule.frameMs, activeRule.mbcMode)
+                        : cfg;
+                if (externalRoute) {
+                    effCfg = effCfg.deriveForExternal();
+                }
+
+                boolean needRot = !externalRoute && (effCfg.asym || Math.abs(effCfg.balPort) > 0.01f
+                        || Math.abs(effCfg.balLand) > 0.01f || effCfg.width > 0);
+                int rot = needRot ? probe.rotation() : 0;
+
                 boolean customEmptyOrZero = isCustomEmptyOrZero(effCfg);
-
-                boolean wantActive = routeOk && !appBypass && !customEmptyOrZero;
+                int audioMode = probe.audioMode();
+                boolean callBypass = (audioMode == AUDIO_MODE_IN_CALL
+                        || audioMode == AUDIO_MODE_IN_COMMUNICATION
+                        || audioMode == AUDIO_MODE_RINGTONE);
+                boolean wantActive = routeOk && !callBypass && !appBypass && !customEmptyOrZero;
                 String reason = cfg.forceOff ? "MASTER_OFF"
+                        : (callBypass ? "CALL_MODE"
                         : (!routeOk ? "ROUTE_OFF"
                         : (appBypass ? "APP_BYPASS"
-                        : (customEmptyOrZero ? "ALL_ZERO" : "APPLY")));
+                        : (customEmptyOrZero ? "ALL_ZERO" : "APPLY"))));
+                String bypassReason = wantActive ? "" : reason;
+
+                ComputedDsp dsp = computeDsp(effCfg, vol, maxVol, rot, externalRoute);
+                boolean nativeFused = new File(NATIVE_DISABLED_FLAG).exists();
+                boolean wantNative = wantActive && nativeFx.canAttempt(effCfg, dsp);
+                boolean nativeAvail = !nativeFused && nativeFx.isRegistered(false);
 
                 // audioserver 重启 / effect 失效自愈探测
                 boolean needRecover = false;
-                if (dp != null && wantActive) {
-                    try {
-                        if (!dp.getEnabled() || !dp.hasControl()) {
+                if (wantActive) {
+                    if (nativeFx.effect != null) {
+                        if (!nativeFx.isHealthy()) {
+                            needRecover = true;
+                            nativeFx.recordFailure("lost_control");
+                            wantNative = nativeFx.canAttempt(effCfg, dsp);
+                        }
+                    } else if (dp != null) {
+                        try {
+                            if (!dp.getEnabled() || !dp.hasControl()) needRecover = true;
+                        } catch (Throwable t) {
                             needRecover = true;
                         }
-                    } catch (Throwable t) {
+                    } else {
                         needRecover = true;
                     }
+                    if (wantNative && nativeFx.effect == null) needRecover = true;
+                    if (!wantNative && nativeFx.effect != null) needRecover = true;
                 }
 
-                // 组合完整签名（音量仅在 volAdapt 开启时影响参数；旋转仅在 asym 开启时影响参数）
-                int sigVol = effCfg.volAdapt ? vol : -1;
-                int sigRot = effCfg.asym ? ((rot == 2 || rot == 3) ? 1 : 0) : 0;
+                int sigVol = (effCfg.volAdapt || effCfg.vbass > 0) ? vol : -1;
+                int sigRot = needRot ? (rot & 3) : 0;
                 String effSig = effCfg.signature();
                 String fullSig = effSig + "|gp=" + cfg.preset + "|app=" + matchKey
-                        + "|act=" + (wantActive ? 1 : 0)
+                        + "|ext=" + (externalRoute ? 1 : 0)
+                        + "|act=" + (wantActive ? 1 : 0) + "|nat=" + (wantNative ? 1 : 0)
                         + "|v=" + sigVol + "|r=" + sigRot + "|rsn=" + reason;
 
-                ComputedDsp dsp = computeDsp(effCfg, vol, maxVol, rot);
                 boolean stateChanged = !fullSig.equals(lastFullSig) || needRecover;
 
                 if (stateChanged) {
                     if (!wantActive) {
+                        nativeFx.release();
                         if (dp != null) {
                             try { dp.release(); } catch (Throwable ignored) {}
                             dp = null;
@@ -2012,58 +2899,106 @@ public class DynEqService {
                             lastDsp = null;
                             lastArch = null;
                         }
+                        activeEngine = "off";
                         if (lastActive || lastFullSig == null) {
                             log(cfg.forceOff
                                     ? "BYPASS (总开关已关闭模块，已卸载 effect)"
+                                    : (callBypass ? "BYPASS (通话/语音模式 audioMode=" + audioMode + "，已自动旁路)"
                                     : (!routeOk ? "BYPASS (非扬声器输出，已卸载 effect)"
                                     : (appBypass ? "BYPASS (应用专属原厂直出: " + activeRule.label + "，已卸载 effect)"
-                                                 : "BYPASS (自定义曲线为空或全零)")));
+                                                 : "BYPASS (自定义曲线为空或全零)"))));
                         }
                     } else {
-                        String arch = dsp.archKey();
-                        boolean structuralChange = (dp == null) || needRecover || !arch.equals(lastArch);
-                        if (structuralChange) {
-                            if (needRecover) log("检测到 audioserver 重建/effect 失控，自动重建恢复");
+                        boolean handledNative = false;
+                        if (wantNative) {
                             if (dp != null) {
                                 try { dp.release(); } catch (Throwable ignored) {}
                                 dp = null;
                                 dpRef[0] = null;
+                                lastArch = null;
                             }
-                            dp = buildEffect(dsp);
-                            dp.setEnabled(true);
-                            dpRef[0] = dp;
-                            lastDsp = dsp;
-                            lastArch = arch;
-                            AudioEffect.Descriptor desc = dp.getDescriptor();
-                            log(String.format(Locale.US,
-                                    "APPLY preset=%s drive=%d mbc=%d(%d段) adapt=%d asym=%d hpf=%.0fHz frame=%dms(%d段/%.1fHz) in=%+.1fdB lim=%.1fdB (%s)",
-                                    effCfg.preset, effCfg.drive, dsp.mbcEnabled ? 1 : 0, dsp.mbcBands.size(),
-                                    effCfg.volAdapt ? 1 : 0, effCfg.asym ? 1 : 0, dsp.effectiveHpfHz,
-                                    dsp.frameMs, dsp.bandCount, dsp.binWidthHz,
-                                    dsp.inputGainDb, dsp.limThresholdDb, desc.name));
-                        } else {
-                            // 零爆音原地热更新（音量滑动/屏幕旋转/切换同段数预设/微调滑块/应用切换）
-                            try {
-                                updateEffectInPlace(dp, lastDsp, dsp);
+                            if (nativeFx.effect == null) {
+                                if (nativeFx.attach(effCfg, dsp)) {
+                                    handledNative = true;
+                                    activeEngine = "native_iir";
+                                    lastDsp = dsp;
+                                    log(String.format(Locale.US,
+                                            "APPLY[native_iir] preset=%s drive=%d vbass=%d%% width=%d%%(%s) mbc=%s asym=%d bal=%.1f/%.1f hpf=%.0fHz in=%+.1f/%+.1fdB lim=%.1fdB (1.5ms)",
+                                            effCfg.preset, effCfg.drive, effCfg.vbass, effCfg.width,
+                                            dsp.isLandscape ? "land" : "port",
+                                            dsp.mbcEnabled ? effCfg.mbcMode : "off",
+                                            effCfg.asym ? 1 : 0, effCfg.balPort, effCfg.balLand,
+                                            dsp.effectiveHpfHz, dsp.inputGainDbCh0, dsp.inputGainDbCh1, dsp.limThresholdDb));
+                                }
+                            } else if (nativeFx.update(effCfg, dsp)) {
+                                handledNative = true;
+                                activeEngine = "native_iir";
                                 lastDsp = dsp;
                                 String prevEff = (lastFullSig != null && lastFullSig.contains("|gp="))
                                         ? lastFullSig.substring(0, lastFullSig.indexOf("|gp=")) : "";
-                                if (vol != lastVol && rot == lastRot && effSig.equals(prevEff)) {
-                                    // 仅音量变动不刷屏日志，静默平滑更新
-                                } else {
+                                if (!(vol != lastVol && rot == lastRot && effSig.equals(prevEff))) {
                                     log(String.format(Locale.US,
-                                            "UPDATE preset=%s drive=%d vol=%d/%d rot=%d° hpf=%.0fHz in=%+.1fdB lim=%.1fdB",
-                                            effCfg.preset, effCfg.drive, vol, maxVol, rot * 90,
-                                            dsp.effectiveHpfHz, dsp.inputGainDb, dsp.limThresholdDb));
+                                            "UPDATE[native_iir] seq=%d preset=%s vbass=%d%% width=%d%%(%s) mbc=%s bal=%.1f/%.1f rot=%d°",
+                                            nativeFx.seq, effCfg.preset, effCfg.vbass, effCfg.width,
+                                            dsp.isLandscape ? "land" : "port",
+                                            dsp.mbcEnabled ? effCfg.mbcMode : "off",
+                                            effCfg.balPort, effCfg.balLand, rot * 90));
                                 }
-                            } catch (Throwable t) {
-                                log("热更新异常，降级重建: " + t.getClass().getSimpleName());
-                                try { dp.release(); } catch (Throwable ignored) {}
+                            } else {
+                                nativeFx.release();
+                            }
+                        } else if (nativeFx.effect != null) {
+                            nativeFx.release();
+                        }
+
+                        if (!handledNative) {
+                            String arch = dsp.archKey();
+                            boolean structuralChange = (dp == null) || needRecover || !arch.equals(lastArch);
+                            if (structuralChange) {
+                                if (needRecover && dp != null) log("检测到 audioserver 重建/effect 失控，自动重建恢复");
+                                if (dp != null) {
+                                    try { dp.release(); } catch (Throwable ignored) {}
+                                    dp = null;
+                                    dpRef[0] = null;
+                                }
                                 dp = buildEffect(dsp);
                                 dp.setEnabled(true);
                                 dpRef[0] = dp;
                                 lastDsp = dsp;
                                 lastArch = arch;
+                                activeEngine = "compat_fft";
+                                AudioEffect.Descriptor desc = dp.getDescriptor();
+                                log(String.format(Locale.US,
+                                        "APPLY[compat_fft] preset=%s drive=%d mbc=%s(%d段) adapt=%d asym=%d bal=%.1f/%.1f hpf=%.0fHz frame=%dms(%d段) in=%+.1f/%+.1fdB lim=%.1fdB (%s)",
+                                        effCfg.preset, effCfg.drive,
+                                        dsp.mbcEnabled ? effCfg.mbcMode : "off", dsp.mbcBands.size(),
+                                        effCfg.volAdapt ? 1 : 0, effCfg.asym ? 1 : 0, effCfg.balPort, effCfg.balLand,
+                                        dsp.effectiveHpfHz, dsp.frameMs, dsp.bandCount,
+                                        dsp.inputGainDbCh0, dsp.inputGainDbCh1, dsp.limThresholdDb, desc.name));
+                            } else {
+                                try {
+                                    updateEffectInPlace(dp, lastDsp, dsp);
+                                    lastDsp = dsp;
+                                    activeEngine = "compat_fft";
+                                    String prevEff = (lastFullSig != null && lastFullSig.contains("|gp="))
+                                            ? lastFullSig.substring(0, lastFullSig.indexOf("|gp=")) : "";
+                                    if (!(vol != lastVol && rot == lastRot && effSig.equals(prevEff))) {
+                                        log(String.format(Locale.US,
+                                                "UPDATE[compat_fft] preset=%s drive=%d mbc=%s bal=%.1f/%.1f vol=%d/%d rot=%d°",
+                                                effCfg.preset, effCfg.drive,
+                                                dsp.mbcEnabled ? effCfg.mbcMode : "off",
+                                                effCfg.balPort, effCfg.balLand, vol, maxVol, rot * 90));
+                                    }
+                                } catch (Throwable t) {
+                                    log("热更新异常，降级重建: " + t.getClass().getSimpleName());
+                                    try { dp.release(); } catch (Throwable ignored) {}
+                                    dp = buildEffect(dsp);
+                                    dp.setEnabled(true);
+                                    dpRef[0] = dp;
+                                    lastDsp = dsp;
+                                    lastArch = arch;
+                                    activeEngine = "compat_fft";
+                                }
                             }
                         }
                     }
@@ -2073,13 +3008,18 @@ public class DynEqService {
                     lastRot = rot;
                 }
 
-                // 硬件 PA 推力与看门狗维护（pa_drive==0 时完全只读）
-                pa.tick(cfg.paDrive, wantActive, stateChanged);
+                // 硬件 PA 推力与看门狗维护（严格仅内置扬声器生效；pa_drive==0 时完全只读）
+                pa.tick(cfg.paDrive, wantActive && isSpeaker, stateChanged);
+
+                // 常驻状态通知（静默更新 + 2.5s 防误划自动拉起）
+                notifier.update(cfg.notifyStatus, wantActive, reason, activeEngine,
+                        effCfg, dsp, rt, vol, maxVol, rot);
 
                 // 定期刷新遥测 JSON（状态变化立写，或每 2 秒更新电量/音量/PA 读数）
                 long now = System.currentTimeMillis();
                 if (stateChanged || vol != lastVol || rot != lastRot || now - lastStatusMs >= 2000) {
-                    writeStatusJson(cfg, effCfg, activeRule, dsp, pa, wantActive, reason, rt, vol, maxVol, rot);
+                    writeStatusJson(cfg, effCfg, activeRule, dsp, pa, wantActive, reason,
+                            bypassReason, audioMode, activeEngine, nativeAvail, nativeFused, rt, vol, maxVol, rot);
                     lastStatusMs = now;
                     lastVol = vol;
                     lastRot = rot;

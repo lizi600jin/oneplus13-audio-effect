@@ -1,6 +1,6 @@
 id=spk_eq_master
 name=一加13扬声器音效
-version=v2.0
-versionCode=200
+version=v3.0
+versionCode=300
 author=600斤的立子
-description=一加13 双扬全局音效模块，内置多预设、全频调音与应用专属切换，插耳机自动避让。
+description=一加13 双扬全局音效模块，内置原生低延迟引擎、实测声学精校、全频调音与应用专属切换。

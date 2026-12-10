@@ -16,7 +16,7 @@
       <div class="brand-row">
         <span class="dot" id="statusDot"></span>
         <h1>一加13 音效</h1>
-        <span class="pill-ver" id="verTag">v2.0</span>
+        <span class="pill-ver" id="verTag">v3.0</span>
       </div>
       <div class="status-sub" id="statusSub">正在连接模块…</div>
     </div>
@@ -42,7 +42,8 @@
         <button type="button" id="btnUndo" class="icon-mini hidden" title="撤销" aria-label="撤销" disabled>↶</button>
         <button type="button" id="btnRedo" class="icon-mini hidden" title="重做" aria-label="重做" disabled>↷</button>
         <button type="button" id="btnCopyToCustom" class="chip-btn">以此微调 ↗</button>
-        <button type="button" id="btnFlatCurve" class="chip-btn hidden">重置平直</button>
+        <button type="button" id="btnEditCustom" class="chip-btn hidden">编辑调音</button>
+        <button type="button" id="btnSaveCustom" class="chip-btn primary hidden">保存</button>
       </div>
     </div>
 
@@ -56,7 +57,8 @@
           <option value="flat">平直 0dB</option>
           <option value="none">关闭</option>
         </select>
-        <button type="button" id="btnStackView" class="gt-pill" title="查看官方原厂与本模块串联后的总电域响应">叠加视图</button>
+        <button type="button" id="btnStackView" class="gt-pill" title="查看官方原厂与本模块串联后的总电域响应">叠加</button>
+        <button type="button" id="btnLegendShow" class="gt-pill active" title="显示或隐藏左下角图例">图例</button>
       </div>
       <span class="saved-badge" id="saveBadge">已同步</span>
     </div>
@@ -65,20 +67,24 @@
     <div class="canvas-stage" id="canvasStage">
       <canvas id="eqCanvas"></canvas>
 
-      <!-- 左下角可折叠悬浮图例（仿水月雨 图例 卡片） -->
+      <!-- 左下角可关闭悬浮图例 -->
       <div class="float-legend" id="floatLegend">
-        <button type="button" class="fl-head" id="btnLegendToggle">
+        <button type="button" class="fl-head" id="btnLegendToggle" title="隐藏图例">
           <span>图例</span>
-          <span class="fl-chev" id="legendChev">▾</span>
+          <span class="fl-close" aria-label="隐藏图例">×</span>
         </button>
         <div class="fl-body" id="legendBody">
           <button type="button" class="fl-item" id="lgRefItem" data-toggle="ref">
             <i class="fl-bar ref"></i>
-            <span id="lgRefText">原厂音乐</span>
+            <span id="lgRefText">原厂上扬</span>
+          </button>
+          <button type="button" class="fl-item" id="lgRefBotItem" data-toggle="refBot">
+            <i class="fl-bar ref-bot"></i>
+            <span>原厂下扬</span>
           </button>
           <div class="fl-item static">
             <i class="fl-bar main"></i>
-            <span id="lgMainText">当前音效 (上扬)</span>
+            <span id="lgMainText">上扬校准</span>
           </div>
           <button type="button" class="fl-item" id="lgBotItem" data-toggle="bot">
             <i class="fl-bar bot"></i>
@@ -113,6 +119,7 @@
           <strong class="slot-bar-name" id="slotBarName">我的调音</strong>
         </div>
         <div class="slot-bar-actions">
+          <button type="button" id="btnFlatCurve" class="sm-btn">平直</button>
           <button type="button" id="btnSlotRename" class="sm-btn">重命名</button>
           <button type="button" id="btnSlotDelete" class="sm-btn danger">删除</button>
           <button type="button" id="btnSlotSaveAs" class="sm-btn hidden">存为新槽位</button>
@@ -174,20 +181,20 @@
         <div class="p-desc">术力口与女声向，人声清亮通透、鼓点干净利落</div>
       </button>
       <button type="button" class="p-card" data-preset="bass">
-        <div class="p-top"><span class="p-name">澎湃低音</span><span class="p-tag warm">低音专享</span></div>
-        <div class="p-desc">专注低频下潜与鼓点弹性，浑厚有力不发闷</div>
+        <div class="p-top"><span class="p-name">澎湃低音</span><span class="p-tag warm">暖厚低频</span></div>
+        <div class="p-desc">重低频鼓腔倾斜 + 柔化高频，浑厚有弹性且久听不刺耳</div>
       </button>
       <button type="button" class="p-card" data-preset="balanced">
         <div class="p-top"><span class="p-name">均衡自然</span></div>
-        <div class="p-desc">杂食耐听，器乐与原声自然还原不累耳</div>
+        <div class="p-desc">基于一加13 实测频响平直校准，三频均衡耐听还原原声</div>
       </button>
       <button type="button" class="p-card" data-preset="punch">
         <div class="p-top"><span class="p-name">高能饱满</span></div>
-        <div class="p-desc">流行电音外放优选，氛围浓厚、声压更足</div>
+        <div class="p-desc">经典 V 型现场调音，鼓点冲击 + 亮透高频，影音电音更带感</div>
       </button>
       <button type="button" class="p-card" data-preset="vocal">
         <div class="p-top"><span class="p-name">清澈人声</span></div>
-        <div class="p-desc">听书、播客与追剧，咬字清晰柔和不刺耳</div>
+        <div class="p-desc">收紧低频轰鸣 + 推前口型结像并压齿音，听书播客追剧优选</div>
       </button>
     </div>
 
@@ -222,6 +229,36 @@
     </div>
   </section>
 
+  <!-- 空间与低音增强（原生 1.5 ms 时域引擎专属） -->
+  <section class="card fx-card" id="nativeFxBox">
+    <div class="sec-head">
+      <div class="sec-title-inline">
+        <h2>空间与低音增强</h2>
+        <span class="fx-pill" id="nativeFxPill">自研 1.5 ms</span>
+      </div>
+      <button type="button" id="btnResetFx" class="text-btn">恢复推荐</button>
+    </div>
+
+    <div class="trim-list" style="margin-top:4px">
+      <div class="trim-row">
+        <div class="tr-head">
+          <span>虚拟低音 <em class="mini-tag" id="tagVbass">自研</em></span>
+          <span class="tr-val" id="valVbass">50%</span>
+        </div>
+        <input type="range" id="slVbass" min="0" max="100" step="5" value="50">
+        <div class="bi-note">合成人耳可感知的低频泛音，补足手机小喇叭的下潜厚度</div>
+      </div>
+      <div class="trim-row">
+        <div class="tr-head">
+          <span>横屏立体声拓宽 <em class="mini-tag" id="tagWidth">自研</em></span>
+          <span class="tr-val" id="valWidth">60%</span>
+        </div>
+        <input type="range" id="slWidth" min="0" max="100" step="5" value="60">
+        <div class="bi-note">消除双扬近距串扰，横屏把声场推出屏幕外，竖屏自动收回</div>
+      </div>
+    </div>
+  </section>
+
   <!-- 响度与快捷音色 -->
   <section class="card">
     <div class="sec-head">
@@ -244,15 +281,15 @@
     <div class="trim-list">
       <div class="trim-row">
         <div class="tr-head"><span>低音厚度</span><span class="tr-val" id="valBass">0.0 dB</span></div>
-        <input type="range" id="slBass" min="-6" max="6" step="0.5" value="0">
+        <div class="range-mid"><input type="range" id="slBass" min="-6" max="6" step="0.5" value="0"></div>
       </div>
       <div class="trim-row">
         <div class="tr-head"><span>人声突出</span><span class="tr-val" id="valMid">0.0 dB</span></div>
-        <input type="range" id="slMid" min="-6" max="6" step="0.5" value="0">
+        <div class="range-mid"><input type="range" id="slMid" min="-6" max="6" step="0.5" value="0"></div>
       </div>
       <div class="trim-row">
         <div class="tr-head"><span>高音明亮</span><span class="tr-val" id="valTreble">0.0 dB</span></div>
-        <input type="range" id="slTreble" min="-6" max="6" step="0.5" value="0">
+        <div class="range-mid"><input type="range" id="slTreble" min="-6" max="6" step="0.5" value="0"></div>
       </div>
     </div>
   </section>
@@ -284,31 +321,56 @@
       <label class="opt-item">
         <div class="opt-txt">
           <div class="opt-name">双扬声场校准</div>
-          <div class="opt-desc">针对一加13 上下两颗喇叭分别调校，横竖屏自动匹配方向</div>
+          <div class="opt-desc">基于真机双麦实测分别校准上下喇叭，横竖屏自动匹配方向</div>
         </div>
         <input type="checkbox" id="swAsym" class="switch">
       </label>
+
+      <label class="opt-item">
+        <div class="opt-txt">
+          <div class="opt-name">状态栏常驻通知</div>
+          <div class="opt-desc">在通知栏静默显示当前预设、方向与引擎状态，并自动防误划</div>
+        </div>
+        <input type="checkbox" id="swNotifyStatus" class="switch">
+      </label>
     </div>
 
-    <div class="block-item" style="margin-top:14px">
+    <div class="block-item v3-divider" id="mbcModeWrap">
+      <div class="bi-head">
+        <span class="bi-name">动态风格</span>
+        <span class="bi-hint">夜间追剧防忽大忽小，影院更突出对白</span>
+      </div>
+      <div class="seg-bar" id="segMbcMode">
+        <button type="button" class="seg" data-val="standard">标准</button>
+        <button type="button" class="seg" data-val="night">夜间均衡</button>
+        <button type="button" class="seg" data-val="cinema">影院对白</button>
+      </div>
+    </div>
+
+    <div class="block-item v3-divider">
+      <div class="bi-head">
+        <span class="bi-name">横竖屏声道平衡</span>
+        <button type="button" id="btnResetBal" class="text-btn">归中</button>
+      </div>
+      <div class="trim-list" style="margin-top:8px">
+        <div class="trim-row">
+          <div class="tr-head"><span>竖屏平衡（下扬 ↔ 上扬）</span><span class="tr-val" id="valBalPort">居中</span></div>
+          <div class="range-mid"><input type="range" id="slBalPort" min="-3" max="3" step="0.5" value="0"></div>
+        </div>
+        <div class="trim-row">
+          <div class="tr-head"><span>横屏平衡（右声道 ↔ 左声道）</span><span class="tr-val" id="valBalLand">居中</span></div>
+          <div class="range-mid"><input type="range" id="slBalLand" min="-3" max="3" step="0.5" value="0"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="block-item v3-divider">
       <div class="bi-head">
         <span class="bi-name">低频防破音滤波</span>
         <span class="tr-val" id="valHpf">115 Hz</span>
       </div>
       <input type="range" id="slHpf" min="0" max="160" step="5" value="115">
-      <div class="bi-note">过滤手机小喇叭发不出的超低频杂振，让鼓点更紧实、大音量更稳（0 = 关闭）</div>
-    </div>
-
-    <div class="block-item" style="margin-top:14px">
-      <div class="bi-head">
-        <span class="bi-name">延迟与音质模式</span>
-        <span class="bi-hint">打游戏选低延迟，听歌可选高解析</span>
-      </div>
-      <div class="seg-bar" id="segFrame">
-        <button type="button" class="seg" data-val="10">游戏低延迟</button>
-        <button type="button" class="seg" data-val="20">均衡推荐</button>
-        <button type="button" class="seg" data-val="40">高解析听歌</button>
-      </div>
+      <div class="bi-note">过滤小喇叭发不出的超低频杂振，鼓点更紧实、大音量更稳（0 = 关闭）</div>
     </div>
   </section>
 
@@ -321,11 +383,11 @@
     <p class="pa-desc">
       直接放宽扬声器硬件音量上限，默认关闭。已内置电量与异常自动保护：低电量或检测到过载时会自动回到原厂状态。首次开启需再次点击确认。
     </p>
-    <div class="seg-bar" id="segPa">
-      <button type="button" class="seg" data-val="0">原厂</button>
-      <button type="button" class="seg" data-val="1">轻度 +1.5dB</button>
-      <button type="button" class="seg" data-val="2">中度 +2.25dB</button>
-      <button type="button" class="seg" data-val="3">高档 +3.0dB</button>
+    <div class="seg-bar seg-pa" id="segPa">
+      <button type="button" class="seg" data-val="0"><strong>原厂</strong> <small>关闭</small></button>
+      <button type="button" class="seg" data-val="1"><strong>轻度</strong> <small>+1.5dB</small></button>
+      <button type="button" class="seg" data-val="2"><strong>中度</strong> <small>+2.25dB</small></button>
+      <button type="button" class="seg" data-val="3"><strong>高档</strong> <small>+3.0dB</small></button>
     </div>
     <button type="button" id="btnPaReset" class="btn danger hidden" style="margin-top:10px;width:100%">解除过载保护锁止并恢复原厂</button>
   </section>
@@ -340,12 +402,41 @@
       <label class="opt-item" style="padding-top:2px">
         <div class="opt-txt">
           <div class="opt-name">连接耳机时保持开启</div>
-          <div class="opt-desc">默认关闭：插蓝牙或 USB 耳机时自动避让，不影响耳机音质</div>
+          <div class="opt-desc">默认关闭；开启后插耳机/外接设备仅生效你的 EQ 与三频微调，自动跳过扬声器校准、高通滤波、虚拟低音、立体声拓宽与多段压缩，避免耳机曲线失真</div>
         </div>
         <input type="checkbox" id="swAllDev" class="switch">
       </label>
 
+      <div class="block-item v3-divider">
+        <div class="bi-head">
+          <span class="bi-name">底层音效引擎</span>
+          <span class="bi-hint" id="engineHint">异常自动回退系统兼容</span>
+        </div>
+        <div class="seg-bar" id="segEngine">
+          <button type="button" class="seg" data-val="auto">自研低延迟 (推荐)</button>
+          <button type="button" class="seg" data-val="fft">系统兼容</button>
+        </div>
+        <div class="engine-note">
+          <div><strong>自研低延迟：</strong>模块内置独立引擎（非手机原厂），兼顾完整解析力与 1.5 ms 极低延迟，支持虚拟低音与横屏立体声拓宽。</div>
+          <div><strong>系统兼容：</strong>调用安卓自带音效接口，用于系统升级或异常时自动兜底；切换后可按需调节延迟与解析档位，不支持空间与低音增强。</div>
+        </div>
+        <button type="button" id="btnNativeReset" class="btn danger hidden" style="margin-top:8px;width:100%">解除自研引擎开机熔断（重启后重新挂载）</button>
+      </div>
+
+      <div class="block-item hidden" id="frameModeWrap" style="margin:12px 0 12px">
+        <div class="bi-head">
+          <span class="bi-name">延迟与解析（兼容模式）</span>
+          <span class="bi-hint" id="frameHint">仅系统兼容模式需要权衡分帧长度</span>
+        </div>
+        <div class="seg-bar" id="segFrame">
+          <button type="button" class="seg" data-val="10">低延迟</button>
+          <button type="button" class="seg" data-val="20">均衡推荐</button>
+          <button type="button" class="seg" data-val="40">高解析听歌</button>
+        </div>
+      </div>
+
       <div class="diag-grid">
+        <div class="dg wide"><span>当前引擎</span><strong id="stEngine">—</strong></div>
         <div class="dg"><span>当前输出</span><strong id="stRoute">—</strong></div>
         <div class="dg"><span>媒体音量</span><strong id="stVol">—</strong></div>
         <div class="dg"><span>屏幕方向</span><strong id="stRot">—</strong></div>
@@ -364,7 +455,7 @@
     </div>
   </details>
 
-  <footer class="foot">一加13 音效 v2.0 · 600斤的立子 · 原厂对照源自本机 AudioX 参数</footer>
+  <footer class="foot">一加13 音效 v3.0 · 600斤的立子 · 自研低延迟引擎 + 真机双麦实测校准</footer>
 </div>
 
 <!-- 浮层：水月雨风格滤波器类型选择菜单 -->
@@ -432,13 +523,31 @@
         <strong id="assignAppName">—</strong>
         <span id="assignAppPkg">—</span>
       </div>
-      <div class="assign-controls">
+      <div class="assign-controls no-frame">
         <select id="selAssignTarget" class="pill-select" aria-label="专属音效"></select>
-        <select id="selAssignFrame" class="pill-select compact" aria-label="延迟模式">
-          <option value="0">延迟：跟随全局</option>
-          <option value="10">游戏低延迟</option>
-          <option value="20">均衡推荐</option>
-          <option value="40">高解析听歌</option>
+        <select id="selAssignFrame" class="pill-select compact hidden" aria-label="延迟模式">
+          <option value="0">延迟：跟随</option>
+          <option value="10">低延迟</option>
+          <option value="20">均衡</option>
+          <option value="40">高解析</option>
+        </select>
+        <select id="selAssignVol" class="pill-select compact" aria-label="目标音量">
+          <option value="-1">音量：跟随</option>
+          <option value="20">20%</option>
+          <option value="30">30%</option>
+          <option value="40">40%</option>
+          <option value="50">50%</option>
+          <option value="60">60%</option>
+          <option value="70">70%</option>
+          <option value="80">80%</option>
+          <option value="90">90%</option>
+          <option value="100">100%</option>
+        </select>
+        <select id="selAssignMbc" class="pill-select compact" aria-label="动态风格">
+          <option value="">动态：跟随</option>
+          <option value="standard">标准</option>
+          <option value="night">夜间均衡</option>
+          <option value="cinema">影院对白</option>
         </select>
         <button type="button" id="btnSaveAppRule" class="btn primary">保存</button>
       </div>

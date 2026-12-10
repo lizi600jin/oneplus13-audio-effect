@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ==============================================================================
-# spkeq —— 一加13 扬声器音效 v2.0 统一控制接口（供 WebUI / action.sh / 终端调用）
+# spkeq —— 一加13 扬声器音效 v3.0 统一控制接口（供 WebUI / action.sh / 终端调用）
 # ==============================================================================
 MODDIR="${0%/*}"
 case "$MODDIR" in
@@ -33,26 +33,42 @@ eq_pids() {
 
 write_default_engine_conf() {
   cat > "$EC" <<'EOF'
-# 一加13 扬声器音效 v2.0 引擎配置（修改后 1 秒内无爆音热生效）
+# 一加13 扬声器音效 v3.0 引擎配置（修改后实时无爆音生效）
+# 底层引擎: auto=原生1.5ms时域引擎优先(异常自动回退) | fft=兼容模式
+engine_mode=auto
+
 # 预设: k1_evo(K1进化) | bass(澎湃低音) | balanced(均衡自然) | punch(高能饱满) | vocal(清澈人声) | custom | slot:s<N>
 preset=k1_evo
 
 # 软推力（纯 DSP 动态密度）: 0=原汁保守 | 1=标准软推力(默认) | 2=强效软推力
 drive=1
 
+# 虚拟低音强度（0..100%，原生引擎生效）
+vbass=50
+
+# 横屏立体声拓宽（0..100%，原生引擎生效，竖屏自动收回）
+width=60
+
 # 5段软拐点多段压缩 MBC（分离度+软推力+动态去齿音）: 1=开 | 0=关
 mbc=1
+
+# 动态风格: standard(标准) | night(夜间均衡) | cinema(影院对白)
+mbc_mode=standard
 
 # ISO-226 音量自适应（低音量等响度补厚 + 高音量防削波/防冲程失真）: 1=开 | 0=关
 vol_adapt=1
 
-# 双扬物理差异独立补偿（上扬1012 f0=758Hz / 下扬1115E f0=714Hz）+ 跟随屏幕旋转: 1=开 | 0=关
+# 双扬声场校准（基于真机实测声学曲线独立调校）+ 跟随屏幕旋转: 1=开 | 0=关
 asym=1
 
-# 次声高通截止频率 Hz（切掉微扬声器发不出的超低频，释放功放与振膜余量）: 0=关 | 60..180(默认115)
+# 竖屏 / 横屏独立平衡（-3.0 .. +3.0 dB）
+bal_port=0.0
+bal_land=0.0
+
+# 次声高通截止频率 Hz: 0=关 | 60..180(默认115)
 hpf_hz=115
 
-# FFT 帧长 ms（频率分辨率）: 10(93.75Hz低延迟) | 20(46.88Hz推荐) | 40(23.44Hz极致解析)
+# 兼容模式 FFT 帧长 ms: 10(低延迟) | 20(推荐) | 40(高解析)
 frame_ms=20
 
 # 硬件 PA 推力（AW88461 reg 0x05 + 电压/错误看门狗）: 0=原厂关闭(默认) | 1=+1.5dB | 2=+2.25dB | 3=+3.0dB上限
@@ -64,12 +80,15 @@ smooth_custom=1
 # 应用专属音效自动切换（按当前发声应用匹配 app_rules.conf）: 1=开 | 0=关
 app_auto=1
 
+# 状态栏常驻状态通知（支持 2.5s 自动守护）: 1=开 | 0=关
+notify_status=1
+
 # 三频实时微调偏移（-6.0 .. +6.0 dB）
 bass_trim=0.0
 mid_trim=0.0
 treble_trim=0.0
 
-# 限幅器阈值: auto=音量自适应RMS防削波(推荐) | -99=关闭 | 数值(如 -6.0)
+# 限幅器阈值: auto=音量自适应防削波(推荐) | -99=关闭 | 数值(如 -6.0)
 limiter=auto
 EOF
   chmod 644 "$EC"
@@ -303,6 +322,8 @@ cmd_app_set() {
   tgt="$2"
   fms="${3:-0}"
   lbl_b64="$4"
+  vpct="${5:--1}"
+  mmode="${6:-}"
   is_valid_pkg "$pkg" || { echo "ERR invalid package"; return 1; }
   if [ "$tgt" != "bypass" ]; then
     is_valid_preset_val "$tgt" || { echo "ERR invalid target"; return 1; }
@@ -316,6 +337,15 @@ cmd_app_set() {
     0|10|20|40) ;;
     *) echo "ERR invalid frame_ms"; return 1 ;;
   esac
+  if [ "$vpct" != "-1" ]; then
+    echo "$vpct" | grep -Eq '^[0-9]+$' || { echo "ERR invalid vol_pct"; return 1; }
+    [ "$vpct" -ge 0 ] && [ "$vpct" -le 100 ] || { echo "ERR vol_pct out of range"; return 1; }
+  fi
+  case "$mmode" in
+    ""|follow) mmode="" ;;
+    standard|night|cinema) ;;
+    *) echo "ERR invalid mbc_mode"; return 1 ;;
+  esac
   lbl=""
   if [ -n "$lbl_b64" ]; then
     lbl=$(decode_label_b64 "$lbl_b64") || { echo "ERR invalid label"; return 1; }
@@ -324,14 +354,14 @@ cmd_app_set() {
 
   rtmp="$APP_RULES.tmp.$$"
   if [ -f "$APP_RULES" ]; then
-    APP_LABEL="$lbl" awk -F '\t' -v OFS='\t' -v p="$pkg" -v t="$tgt" -v fm="$fms" '
+    APP_LABEL="$lbl" awk -F '\t' -v OFS='\t' -v p="$pkg" -v t="$tgt" -v fm="$fms" -v vp="$vpct" -v mm="$mmode" '
       BEGIN { found=0 }
-      $1 == p { print p, t, fm, ENVIRON["APP_LABEL"]; found=1; next }
+      $1 == p { print p, t, fm, ENVIRON["APP_LABEL"], vp, mm; found=1; next }
       NF > 0 { print }
-      END { if (!found) print p, t, fm, ENVIRON["APP_LABEL"] }
+      END { if (!found) print p, t, fm, ENVIRON["APP_LABEL"], vp, mm }
     ' "$APP_RULES" > "$rtmp"
   else
-    printf '%s\t%s\t%s\t%s\n' "$pkg" "$tgt" "$fms" "$lbl" > "$rtmp"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tgt" "$fms" "$lbl" "$vpct" "$mmode" > "$rtmp"
   fi
   chmod 644 "$rtmp" && mv -f "$rtmp" "$APP_RULES"
   echo "OK $pkg=$tgt"
@@ -387,11 +417,15 @@ print_app_rules_json() {
   printf '['
   first=1
   if [ -f "$APP_RULES" ]; then
-    while IFS="$TAB" read -r rpkg rtgt rfm rlbl || [ -n "$rpkg" ]; do
+    while IFS="$TAB" read -r rpkg rtgt rfm rlbl rvp rmm || [ -n "$rpkg" ]; do
       case "$rpkg" in ''|'#'*) continue ;; esac
       is_valid_pkg "$rpkg" || continue
       case "$rfm" in 10|20|40) ;; *) rfm=0 ;; esac
       [ -n "$rlbl" ] || rlbl="$rpkg"
+      if ! echo "$rvp" | grep -Eq '^[0-9]+$' || [ "$rvp" -gt 100 ]; then
+        rvp=-1
+      fi
+      case "$rmm" in standard|night|cinema) ;; *) rmm="" ;; esac
       if [ "$first" -eq 0 ]; then printf ','; fi
       first=0
       printf '{"pkg":'
@@ -400,6 +434,8 @@ print_app_rules_json() {
       json_escape_str "$rtgt"
       printf ',"frameMs":%s,"label":' "$rfm"
       json_escape_str "$rlbl"
+      printf ',"volPct":%s,"mbcMode":' "$rvp"
+      json_escape_str "$rmm"
       printf '}'
     done < "$APP_RULES"
   fi
@@ -413,11 +449,20 @@ set_kv() {
 
   # 严格白名单与取值校验
   case "$key" in
+    engine_mode)
+      case "$val" in auto|fft) ;; *) echo "ERR invalid engine_mode"; return 1 ;; esac ;;
+    mbc_mode)
+      case "$val" in standard|night|cinema) ;; *) echo "ERR invalid mbc_mode"; return 1 ;; esac ;;
+    vbass|width)
+      echo "$val" | grep -Eq '^[0-9]+$' || { echo "ERR invalid percent"; return 1; }
+      [ "$val" -ge 0 ] && [ "$val" -le 100 ] || { echo "ERR percent out of range"; return 1; } ;;
+    bal_port|bal_land)
+      echo "$val" | grep -Eq '^-?[0-3](\.[0-9]+)?$' || { echo "ERR invalid balance"; return 1; } ;;
     preset)
       is_valid_preset_val "$val" || { echo "ERR invalid preset"; return 1; } ;;
     drive)
       case "$val" in 0|1|2) ;; *) echo "ERR invalid drive"; return 1;; esac ;;
-    mbc|vol_adapt|asym|smooth_custom|app_auto)
+    mbc|vol_adapt|asym|smooth_custom|app_auto|notify_status)
       case "$val" in 0|1) ;; *) echo "ERR invalid bool"; return 1;; esac ;;
     frame_ms)
       case "$val" in 10|20|40) ;; *) echo "ERR invalid frame_ms"; return 1;; esac ;;
@@ -540,8 +585,8 @@ case "$cmd" in
     cmd_slot_delete "$1" || exit 1
     ;;
   app-set)
-    [ $# -ge 3 ] || { echo "Usage: spkeq app-set <pkg> <target> <frameMs> [label_b64]"; exit 1; }
-    cmd_app_set "$1" "$2" "$3" "$4" || exit 1
+    [ $# -ge 3 ] || { echo "Usage: spkeq app-set <pkg> <target> <frameMs> [label_b64] [volPct] [mbcMode]"; exit 1; }
+    cmd_app_set "$1" "$2" "$3" "$4" "$5" "$6" || exit 1
     ;;
   app-del)
     [ -n "$1" ] || { echo "Usage: spkeq app-del <pkg>"; exit 1; }
@@ -601,6 +646,10 @@ case "$cmd" in
       echo "OK all_devices=0"
     fi
     ;;
+  native-reset)
+    rm -f "$D/native_disabled" "$D/native_boot_pending"
+    echo "OK native fuse cleared (reboot to mount)"
+    ;;
   pa-reset)
     set_kv pa_drive 0 >/dev/null
     : > "$D/pa_reset_watchdog"
@@ -622,14 +671,14 @@ case "$cmd" in
     : > "$MBC"
     printf 'auto\n' > "$LIM"
     start_service
-    echo "OK reset to v2.0 defaults"
+    echo "OK reset to v3.0 defaults"
     ;;
   logs)
     n="${1:-40}"
     [ -f "$LOG" ] && tail -n "$n" "$LOG" || echo "(no logs)"
     ;;
   *)
-    echo "spkeq v2.0 — get | status | set K V | set-multi K=V... | preset NAME | slot-create/rename/save/delete | app-set/del | apps | apps-refresh | toggle | master on|off | all-devices 0|1 | pa-reset | restart | reset | logs [N]"
+    echo "spkeq v3.0 — get | status | set K V | set-multi K=V... | preset NAME | slot-create/rename/save/delete | app-set/del | apps | apps-refresh | toggle | master on|off | all-devices 0|1 | pa-reset | native-reset | restart | reset | logs [N]"
     exit 1
     ;;
 esac

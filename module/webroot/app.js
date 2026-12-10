@@ -1,5 +1,5 @@
 /* ==========================================================================
- * 一加13 音效 v2.0 — MOONDROP 风格中性灰声学调音台
+ * 一加13 音效 v3.0 — MOONDROP 风格中性灰声学调音台
  * ========================================================================== */
 (function () {
   'use strict';
@@ -108,48 +108,38 @@
       { f: 13000, g:  2.0, q: 1.30, t: 'HS', on: true }
     ],
     bass: [
-      { f: 152,   g:  6.6, q: 1.20, t: 'PK', on: true },
-      { f: 255,   g:  3.4, q: 1.35, t: 'PK', on: true },
-      { f: 550,   g: -2.4, q: 1.60, t: 'PK', on: true },
-      { f: 735,   g: -3.1, q: 2.10, t: 'PK', on: true },
-      { f: 2050,  g:  2.0, q: 1.25, t: 'PK', on: true },
-      { f: 3300,  g:  1.4, q: 1.55, t: 'PK', on: true },
-      { f: 5450,  g: -0.8, q: 2.20, t: 'PK', on: true },
-      { f: 8800,  g:  3.0, q: 1.40, t: 'PK', on: true },
-      { f: 12200, g:  1.2, q: 1.20, t: 'HS', on: true }
+      { f: 170,   g:  6.8, q: 0.95, t: 'PK', on: true },
+      { f: 285,   g:  4.8, q: 1.10, t: 'PK', on: true },
+      { f: 780,   g: -2.4, q: 1.30, t: 'PK', on: true },
+      { f: 2250,  g:  0.8, q: 1.35, t: 'PK', on: true },
+      { f: 3800,  g: -1.5, q: 1.40, t: 'PK', on: true },
+      { f: 9500,  g: -2.2, q: 1.10, t: 'HS', on: true }
     ],
     balanced: [
-      { f: 182,   g:  3.4, q: 1.25, t: 'PK', on: true },
-      { f: 285,   g:  1.0, q: 1.40, t: 'PK', on: true },
-      { f: 550,   g: -1.8, q: 1.60, t: 'PK', on: true },
-      { f: 735,   g: -2.1, q: 2.10, t: 'PK', on: true },
-      { f: 1950,  g:  1.6, q: 1.15, t: 'PK', on: true },
-      { f: 3200,  g:  1.1, q: 1.45, t: 'PK', on: true },
-      { f: 5500,  g: -0.6, q: 2.20, t: 'PK', on: true },
-      { f: 8900,  g:  3.2, q: 1.35, t: 'PK', on: true },
-      { f: 12200, g:  1.4, q: 1.20, t: 'HS', on: true }
+      { f: 210,   g:  4.2, q: 0.98, t: 'PK', on: true },
+      { f: 390,   g:  2.0, q: 1.10, t: 'PK', on: true },
+      { f: 1050,  g: -1.0, q: 1.50, t: 'PK', on: true },
+      { f: 2250,  g:  2.0, q: 1.25, t: 'PK', on: true },
+      { f: 5500,  g:  2.0, q: 2.00, t: 'PK', on: true },
+      { f: 8950,  g:  3.2, q: 1.50, t: 'PK', on: true },
+      { f: 12200, g:  1.2, q: 1.15, t: 'HS', on: true }
     ],
     punch: [
-      { f: 172,   g:  6.2, q: 1.22, t: 'PK', on: true },
-      { f: 290,   g:  2.2, q: 1.40, t: 'PK', on: true },
-      { f: 550,   g: -2.3, q: 1.60, t: 'PK', on: true },
-      { f: 735,   g: -3.5, q: 2.10, t: 'PK', on: true },
-      { f: 2250,  g:  3.2, q: 1.20, t: 'PK', on: true },
-      { f: 3500,  g:  1.5, q: 1.55, t: 'PK', on: true },
-      { f: 5450,  g: -1.0, q: 2.20, t: 'PK', on: true },
-      { f: 8600,  g:  4.2, q: 1.40, t: 'PK', on: true },
-      { f: 12200, g:  1.8, q: 1.20, t: 'HS', on: true }
+      { f: 185,   g:  6.0, q: 1.00, t: 'PK', on: true },
+      { f: 310,   g:  2.8, q: 1.15, t: 'PK', on: true },
+      { f: 950,   g: -3.0, q: 1.25, t: 'PK', on: true },
+      { f: 1550,  g: -1.8, q: 1.35, t: 'PK', on: true },
+      { f: 5400,  g:  3.2, q: 1.50, t: 'PK', on: true },
+      { f: 8800,  g:  5.2, q: 1.40, t: 'PK', on: true },
+      { f: 12000, g:  3.5, q: 1.15, t: 'HS', on: true }
     ],
     vocal: [
-      { f: 195,   g:  1.2, q: 1.35, t: 'PK', on: true },
-      { f: 275,   g:  1.4, q: 1.40, t: 'PK', on: true },
-      { f: 550,   g: -2.2, q: 1.60, t: 'PK', on: true },
-      { f: 735,   g: -2.4, q: 2.10, t: 'PK', on: true },
-      { f: 1750,  g:  2.6, q: 1.25, t: 'PK', on: true },
-      { f: 2950,  g:  3.0, q: 1.55, t: 'PK', on: true },
-      { f: 5600,  g: -1.1, q: 2.20, t: 'PK', on: true },
-      { f: 8900,  g:  1.0, q: 1.40, t: 'PK', on: true },
-      { f: 11800, g: -1.4, q: 1.20, t: 'HS', on: true }
+      { f: 180,   g: -2.2, q: 1.05, t: 'PK', on: true },
+      { f: 420,   g: -2.4, q: 1.30, t: 'PK', on: true },
+      { f: 1900,  g:  3.8, q: 1.20, t: 'PK', on: true },
+      { f: 2850,  g:  4.2, q: 1.35, t: 'PK', on: true },
+      { f: 6500,  g: -2.8, q: 1.70, t: 'PK', on: true },
+      { f: 11000, g: -3.2, q: 1.15, t: 'HS', on: true }
     ]
   };
 
@@ -165,9 +155,10 @@
     /* 对照曲线与图例显示 */
     refCurve: 'music',    // 'music' | 'common' | 'flat' | 'none'
     showRef: true,
+    showRefBot: true,
     showBot: true,
     stackView: false,     // true = 显示原厂 + 当前音效串联总电域响应
-    legendCollapsed: false,
+    legendVisible: true,
 
     /* 自定义多槽位 */
     slots: [],
@@ -176,6 +167,8 @@
     nodes: [],
     selIdx: 0,
     loadedSlotKey: null,
+    editingCustom: false,
+    justSavedUntil: 0,
     draggingIdx: -1,
     faderDragging: false,
     saveTimer: null,
@@ -257,6 +250,18 @@
     if (fm === 20) return '均衡';
     return '';
   }
+  function mbcModeLabel(m) {
+    if (m === 'night') return '夜间均衡';
+    if (m === 'cinema') return '影院对白';
+    if (m === 'standard') return '标准';
+    return '';
+  }
+  function fmtBalance(val, isLand) {
+    var n = Number(val || 0);
+    if (Math.abs(n) < 0.05) return '居中';
+    var side = isLand ? (n > 0 ? '左 +' : '右 +') : (n > 0 ? '上 +' : '下 +');
+    return side + Math.abs(n).toFixed(1) + ' dB';
+  }
   function avatarChar(label) {
     var s = String(label || '?').trim();
     if (!s) return '?';
@@ -272,11 +277,12 @@
 
   /* ========================================================= 主题与参考曲线偏好 */
   function initPrefs() {
-    var savedTheme = null, savedRef = null, savedStack = null;
+    var savedTheme = null, savedRef = null, savedStack = null, savedLegend = null;
     try {
       savedTheme = localStorage.getItem('spkeq_theme');
       savedRef = localStorage.getItem('spkeq_ref_curve');
       savedStack = localStorage.getItem('spkeq_stack_view');
+      savedLegend = localStorage.getItem('spkeq_legend_show');
     } catch (_) {}
     if (!savedTheme) {
       savedTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
@@ -285,6 +291,7 @@
       state.refCurve = savedRef;
     }
     if (savedStack === '1') state.stackView = true;
+    if (savedLegend === '0') state.legendVisible = false;
     $('selRefCurve').value = state.refCurve;
     applyTheme(savedTheme);
   }
@@ -656,35 +663,38 @@
       if (speakerMode === 2) return g + dspBell(f, 715, -5.5, 2.2) + dspBell(f, 540, -3.5, 1.6);
       return g + dspBell(f, 735, -5.6, 2.1) + dspBell(f, 550, -3.4, 1.6);
     }
-    var sf = 1, sm = 1;
-    if (preset === 'balanced') { sf = 0.38; sm = 0.52; }
-    else if (preset === 'vocal') { sf = 0.42; sm = 0.65; }
-    else if (preset === 'bass') { sf = 0.56; sm = 0.72; }
-    else if (preset === 'punch') { sf = 0.62; sm = 0.68; }
-    if (speakerMode === 1) return g + dspBell(f, 760, -5.8 * sf, 2.2) + dspBell(f, 560, -3.2 * sm, 1.6);
-    if (speakerMode === 2) return g + dspBell(f, 715, -5.5 * sf, 2.2) + dspBell(f, 540, -3.5 * sm, 1.6);
-    return g + dspBell(f, 735, -5.6 * sf, 2.1) + dspBell(f, 550, -3.4 * sm, 1.6);
+    if (speakerMode === 1) {
+      return g + dspBell(f, 460, 2.0, 0.90) + dspBell(f, 1380, -0.9, 1.55)
+        + dspBell(f, 3600, 2.1, 1.45) + dspBell(f, 5400, -2.0, 2.55)
+        + dspBell(f, 9550, 3.0, 2.75) + dspBell(f, 12600, -1.2, 2.20);
+    }
+    if (speakerMode === 2) {
+      return g + dspBell(f, 450, -2.4, 0.90) + dspBell(f, 885, -2.9, 2.65)
+        + dspBell(f, 3880, -3.1, 1.95) + dspBell(f, 5420, 3.0, 2.40)
+        + dspBell(f, 9600, -2.6, 2.55) + dspHighShelf(f, 11600, 2.4, 1.20);
+    }
+    return g + dspBell(f, 455, -0.2, 0.90) + dspBell(f, 885, -1.5, 2.60)
+      + dspBell(f, 3800, -0.6, 1.80) + dspBell(f, 5410, 0.6, 2.40);
   }
   function dspPostEqDb(f, preset) {
     if (preset === 'bass') {
-      return dspBell(f, 152, 6.6, 1.20) + dspBell(f, 255, 3.4, 1.35)
-        + dspBell(f, 2050, 2.0, 1.25) + dspBell(f, 3300, 1.4, 1.55)
-        + dspBell(f, 5450, -0.8, 2.2) + dspBell(f, 8800, 3.0, 1.40) + dspHighShelf(f, 12200, 1.2, 1.2);
+      return dspBell(f, 170, 6.8, 0.95) + dspBell(f, 285, 4.8, 1.10) + dspBell(f, 780, -2.4, 1.30)
+        + dspBell(f, 2250, 0.8, 1.35) + dspBell(f, 3800, -1.5, 1.40) + dspHighShelf(f, 9500, -2.2, 1.10);
     }
     if (preset === 'balanced') {
-      return dspBell(f, 182, 3.4, 1.25) + dspBell(f, 285, 1.0, 1.40)
-        + dspBell(f, 1950, 1.6, 1.15) + dspBell(f, 3200, 1.1, 1.45)
-        + dspBell(f, 5500, -0.6, 2.2) + dspBell(f, 8900, 3.2, 1.35) + dspHighShelf(f, 12200, 1.4, 1.2);
+      return dspBell(f, 210, 4.2, 0.98) + dspBell(f, 390, 2.0, 1.10) + dspBell(f, 1050, -1.0, 1.50)
+        + dspBell(f, 2250, 2.0, 1.25) + dspBell(f, 5500, 2.0, 2.00)
+        + dspBell(f, 8950, 3.2, 1.50) + dspHighShelf(f, 12200, 1.2, 1.15);
     }
     if (preset === 'punch') {
-      return dspBell(f, 172, 6.2, 1.22) + dspBell(f, 290, 2.2, 1.40)
-        + dspBell(f, 2250, 3.2, 1.20) + dspBell(f, 3500, 1.5, 1.55)
-        + dspBell(f, 5450, -1.0, 2.2) + dspBell(f, 8600, 4.2, 1.40) + dspHighShelf(f, 12200, 1.8, 1.2);
+      return dspBell(f, 185, 6.0, 1.00) + dspBell(f, 310, 2.8, 1.15)
+        + dspBell(f, 950, -3.0, 1.25) + dspBell(f, 1550, -1.8, 1.35)
+        + dspBell(f, 5400, 3.2, 1.50) + dspBell(f, 8800, 5.2, 1.40) + dspHighShelf(f, 12000, 3.5, 1.15);
     }
     if (preset === 'vocal') {
-      return dspBell(f, 195, 1.2, 1.35) + dspBell(f, 275, 1.4, 1.40)
-        + dspBell(f, 1750, 2.6, 1.25) + dspBell(f, 2950, 3.0, 1.55)
-        + dspBell(f, 5600, -1.1, 2.2) + dspBell(f, 8900, 1.0, 1.40) + dspHighShelf(f, 11800, -1.4, 1.2);
+      return dspBell(f, 180, -2.2, 1.05) + dspBell(f, 420, -2.4, 1.30)
+        + dspBell(f, 1900, 3.8, 1.20) + dspBell(f, 2850, 4.2, 1.35)
+        + dspBell(f, 6500, -2.8, 1.70) + dspHighShelf(f, 11000, -3.2, 1.15);
     }
     return dspBell(f, 188, 5.8, 1.35) + dspBell(f, 340, 0.8, 1.8)
       + dspBell(f, 1950, 3.2, 1.45) + dspBell(f, 3300, 3.8, 1.9)
@@ -700,8 +710,9 @@
     if (preset === 'vocal' && baseHpf > 0 && baseHpf < 135) baseHpf = 135;
     else if (preset === 'bass' && baseHpf > 95) baseHpf = Math.max(95, baseHpf - 20);
 
-    var volAdapt = (s.volAdapt !== false);
-    var effHpf = baseHpf, lowF = 0, hiF = 0;
+    var isExt = !!s.externalRoute;
+    var volAdapt = !isExt && (s.volAdapt !== false);
+    var effHpf = isExt ? 0 : baseHpf, lowF = 0, hiF = 0;
     if (volAdapt) {
       if (v160 < 95) lowF = Math.max(0, Math.min(1, (95 - v160) / 65));
       else if (v160 > 125) {
@@ -709,12 +720,46 @@
         if (effHpf > 0) effHpf += (preset === 'bass' ? 38 : 28) * hiF;
       }
     }
-    var pre = Math.max(-24, Math.min(12, dspPreEqDb(f, speakerMode, effHpf, preset)));
+    var pre = isExt ? 0 : Math.max(-24, Math.min(12, dspPreEqDb(f, speakerMode, effHpf, preset)));
     var post = dspPostEqDb(f, preset);
     if (lowF > 0) {
       post += lowF * (dspBell(f, preset === 'bass' ? 165 : 185, preset === 'bass' ? 2.2 : 2.5, 1.1) + dspBell(f, 8200, 1.4, 1.2));
     } else if (hiF > 0) {
       post -= hiF * (dspBell(f, preset === 'bass' ? 155 : 175, preset === 'bass' ? 2.8 : 2.2, 1.1) + dspBell(f, 8000, 0.8, 1.4));
+    }
+    var bt = Number(s.bassTrim || 0), mt = Number(s.midTrim || 0), tt = Number(s.trebleTrim || 0);
+    if (Math.abs(bt) > 0.01) post += dspBell(f, 190, bt, 1.05);
+    if (Math.abs(mt) > 0.01) post += dspBell(f, 2200, mt, 0.85);
+    if (Math.abs(tt) > 0.01) post += dspHighShelf(f, 6500, tt, 1.0);
+    post = Math.max(-18, Math.min(14, post));
+    return pre + post;
+  }
+  function isCustomEditing() {
+    return isCustomPreset(state.preset) && state.editingCustom;
+  }
+  function evalCustomNetDb(nodes, f, speakerMode, st) {
+    var s = st || {};
+    var maxVol = (s.maxVolume > 0) ? s.maxVolume : 160;
+    var vol = (s.volume != null) ? s.volume : 110;
+    var v160 = Math.max(0, Math.min(160, vol * 160 / maxVol));
+    var isExt = !!s.externalRoute;
+    var effHpf = isExt ? 0 : ((s.hpfHz != null) ? Number(s.hpfHz) : 115);
+    var volAdapt = !isExt && (s.volAdapt !== false);
+    var lowF = 0, hiF = 0;
+    if (volAdapt) {
+      if (v160 < 95) lowF = Math.max(0, Math.min(1, (95 - v160) / 65));
+      else if (v160 > 125) {
+        hiF = Math.max(0, Math.min(1, (v160 - 125) / 35));
+        if (effHpf > 0) effHpf += 28 * hiF;
+      }
+    }
+    var preRaw = isExt ? 0 : ((speakerMode === 0) ? dspHpf4(f, effHpf) : dspPreEqDb(f, speakerMode, effHpf, 'custom'));
+    var pre = Math.max(-24, Math.min(12, preRaw));
+    var post = evalAllNodes(nodes, f);
+    if (lowF > 0) {
+      post += lowF * (dspBell(f, 185, 2.5, 1.1) + dspBell(f, 8200, 1.4, 1.2));
+    } else if (hiF > 0) {
+      post -= hiF * (dspBell(f, 175, 2.2, 1.1) + dspBell(f, 8000, 0.8, 1.4));
     }
     var bt = Number(s.bassTrim || 0), mt = Number(s.midTrim || 0), tt = Number(s.trebleTrim || 0);
     if (Math.abs(bt) > 0.01) post += dspBell(f, 190, bt, 1.05);
@@ -730,8 +775,8 @@
   var LOG_MIN = Math.log10(F_MIN), LOG_MAX = Math.log10(F_MAX);
 
   function dbRange() {
-    var hasStock = (state.refCurve === 'music' || state.refCurve === 'common') && state.showRef;
-    if (hasStock && state.stackView) return { min: -20, max: 12, ticks: [-18, -12, -6, 0, 6, 12] };
+    var isStock = (state.refCurve === 'music' || state.refCurve === 'common');
+    if (isStock && state.stackView) return { min: -20, max: 12, ticks: [-18, -12, -6, 0, 6, 12] };
     return { min: -16, max: 12, ticks: [-12, -6, 0, 6, 12] };
   }
 
@@ -769,29 +814,33 @@
   ];
 
   function syncLegendUi() {
-    var isCustom = isCustomPreset(state.preset);
+    var isEditing = isCustomEditing();
     var hasRef = state.refCurve !== 'none';
     var isStock = (state.refCurve === 'music' || state.refCurve === 'common');
     var st = (state.data && state.data.status) || {};
 
     $('btnStackView').classList.toggle('hidden', !isStock);
     $('btnStackView').classList.toggle('active', isStock && state.stackView);
+    $('btnLegendShow').classList.toggle('active', state.legendVisible);
 
     $('lgRefItem').classList.toggle('hidden', !hasRef);
     $('lgRefItem').classList.toggle('muted', !state.showRef);
-    $('lgRefText').textContent = state.refCurve === 'music' ? '原厂音乐'
-      : (state.refCurve === 'common' ? '原厂通用' : '平直 0dB');
+    $('lgRefText').textContent = isStock ? '原厂上扬' : '平直 0dB';
 
-    var showBotOption = !isCustom && st.asym !== false;
+    $('lgRefBotItem').classList.toggle('hidden', !isStock);
+    $('lgRefBotItem').classList.toggle('muted', !state.showRefBot);
+
+    var isExt = !!st.externalRoute;
+    var showBotOption = !isEditing && !isExt && st.asym !== false;
     $('lgBotItem').classList.toggle('hidden', !showBotOption);
     $('lgBotItem').classList.toggle('muted', !state.showBot);
 
     if (isStock && state.stackView) {
-      $('lgMainText').textContent = isCustom ? '叠加总响应' : '叠加 (上扬)';
+      $('lgMainText').textContent = isEditing ? '叠加目标' : (showBotOption ? '叠加 (上扬)' : '叠加总响应');
     } else {
-      $('lgMainText').textContent = isCustom ? '自定义 EQ' : (showBotOption ? '上扬校准' : '当前音效');
+      $('lgMainText').textContent = isEditing ? '目标 EQ' : (isExt ? '耳机纯净 EQ' : (showBotOption ? '上扬校准' : '当前音效'));
     }
-    $('floatLegend').classList.toggle('collapsed', state.legendCollapsed);
+    $('floatLegend').classList.toggle('hidden', !state.legendVisible);
   }
 
   function interpSample(xs, ys, f) {
@@ -830,6 +879,7 @@
     var cNodeFill = cssVar('--curve-node-fill');
     var cBot = cssVar('--curve-bot');
     var cRef = cssVar('--curve-ref');
+    var cRefBot = cssVar('--curve-ref-bot') || cRef;
     var cGraph = cssVar('--graph-bg');
     var cInkInv = cssVar('--ink-inv');
 
@@ -890,34 +940,57 @@
     var isStockRef = (state.refCurve === 'music' || state.refCurve === 'common');
     var stackOn = isStockRef && state.stackView;
 
-    // 4) 可选对照曲线（原厂音乐 / 原厂通用 / 平直 0dB）
-    if (state.refCurve !== 'none' && state.showRef) {
+    // 4) 可选对照曲线（原厂音乐/通用：独立上下扬双线；或平直 0dB）
+    if (state.refCurve === 'flat' && state.showRef) {
       ctx.save();
+      var y0 = yOf(0, g);
       ctx.beginPath();
-      if (state.refCurve === 'flat') {
-        var y0 = yOf(0, g);
-        ctx.moveTo(PAD.l, y0);
-        ctx.lineTo(PAD.l + g.pw, y0);
-      } else {
-        var refArr = getStockDense(state.refCurve, 'avg');
+      ctx.moveTo(PAD.l, y0);
+      ctx.lineTo(PAD.l + g.pw, y0);
+      ctx.strokeStyle = cRef;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    } else if (isStockRef) {
+      if (state.showRefBot) {
+        var refBotArr = getStockDense(state.refCurve, 'bot');
+        ctx.save();
+        ctx.beginPath();
+        for (var rb = 0; rb < denseF.length; rb++) {
+          var rbx = xOf(denseF[rb], g);
+          var rby = yOf(refBotArr[rb], g);
+          if (rb === 0) ctx.moveTo(rbx, rby); else ctx.lineTo(rbx, rby);
+        }
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = cRefBot;
+        ctx.lineWidth = 1.3;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (state.showRef) {
+        var refTopArr = getStockDense(state.refCurve, 'top');
+        ctx.save();
+        ctx.beginPath();
         for (var r = 0; r < denseF.length; r++) {
           var rx = xOf(denseF[r], g);
-          var ry = yOf(refArr[r], g);
+          var ry = yOf(refTopArr[r], g);
           if (r === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
         }
         ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = cRef;
+        ctx.lineWidth = 1.55;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.strokeStyle = cRef;
-      ctx.lineWidth = 1.65;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      ctx.restore();
     }
 
     var isCustom = isCustomPreset(state.preset);
+    var isEditing = isCustomEditing();
     var st = (state.data && state.data.status) || null;
 
-    if (isCustom && state.nodes.length > 0) {
+    if (isEditing && state.nodes.length > 0) {
       var stockAvg = stackOn ? getStockDense(state.refCurve, 'avg') : null;
       var sel = state.nodes[state.selIdx];
 
@@ -1003,12 +1076,14 @@
       return;
     }
 
-    // ---- 预设模式：绘制模块实时净频响（上扬鼠尾草绿 + 下扬银霜/铅灰；切换瞬间同公式零跳变预览） ----
+    // ---- 查看模式（内置预设 & 已保存锁定的自定义槽位）：绘制实时双扬校准净频响 ----
     var freqs = (st && st.plotFreqs) ? st.plotFreqs : null;
     var cTop = (st && st.curveTop) ? st.curveTop : null;
     var cBotArr = (st && st.curveBot) ? st.curveBot : null;
-    var useInstantModel = !freqs || !cTop || (st && st.preset !== state.preset && !st.activeAppPkg);
-    var asymOn = !st || st.asym !== false;
+    var useInstantModel = !freqs || !cTop
+      || (st && st.preset !== state.preset && !st.activeAppPkg)
+      || (isCustom && state.nodes.length > 0 && ((st && st.effectivePreset !== state.preset) || state.saveTimer || state.justSavedUntil > Date.now()));
+    var asymOn = !st || (!st.externalRoute && st.asym !== false);
 
     var stockTop = stackOn ? getStockDense(state.refCurve, 'top') : null;
     var stockBot = stackOn ? getStockDense(state.refCurve, 'bot') : null;
@@ -1017,7 +1092,7 @@
       ctx.beginPath();
       for (var b = 0; b < denseF.length; b++) {
         var bv = useInstantModel
-          ? evalPresetNetDb(state.preset, denseF[b], 2, st)
+          ? (isCustom ? evalCustomNetDb(state.nodes, denseF[b], 2, st) : evalPresetNetDb(state.preset, denseF[b], 2, st))
           : interpSample(freqs, cBotArr, denseF[b]);
         bv += (stockBot ? stockBot[b] : 0);
         var bx = xOf(denseF[b], g);
@@ -1033,7 +1108,7 @@
     ctx.beginPath();
     for (var m = 0; m < denseF.length; m++) {
       var mv = useInstantModel
-        ? evalPresetNetDb(state.preset, denseF[m], asymOn ? 1 : 0, st)
+        ? (isCustom ? evalCustomNetDb(state.nodes, denseF[m], asymOn ? 1 : 0, st) : evalPresetNetDb(state.preset, denseF[m], asymOn ? 1 : 0, st))
         : interpSample(freqs, cTop, denseF[m]);
       mv += (stockTop ? stockTop[m] : 0);
       var mx = xOf(denseF[m], g);
@@ -1103,7 +1178,7 @@
   }
 
   function onPointerDown(e) {
-    if (!isCustomPreset(state.preset)) return;
+    if (!isCustomEditing()) return;
     var pos = pointerPos(e);
     var hit = findHitNode(pos);
     if (hit >= 0) {
@@ -1675,23 +1750,34 @@
 
   function renderWorkbench() {
     var isCustom = isCustomPreset(state.preset);
+    var isEditing = isCustom && state.editingCustom;
     var isSlot = isSlotPreset(state.preset);
     var st = (state.data && state.data.status) || {};
     var curName = getPresetLabel(state.preset);
 
-    $('customWorkbench').classList.toggle('hidden', !isCustom);
-    $('canvasStage').style.touchAction = isCustom ? 'none' : 'pan-y';
+    $('customWorkbench').classList.toggle('hidden', !isEditing);
+    $('canvasStage').style.touchAction = isEditing ? 'none' : 'pan-y';
     $('btnCopyToCustom').classList.toggle('hidden', isCustom);
-    $('btnFlatCurve').classList.toggle('hidden', !isCustom);
-    $('btnUndo').classList.toggle('hidden', !isCustom);
-    $('btnRedo').classList.toggle('hidden', !isCustom);
+    $('btnEditCustom').classList.toggle('hidden', !isCustom || isEditing);
+    $('btnSaveCustom').classList.toggle('hidden', !isEditing);
+    $('btnUndo').classList.toggle('hidden', !isEditing);
+    $('btnRedo').classList.toggle('hidden', !isEditing);
     $('graphTitle').textContent = curName;
 
-    if (isCustom) {
+    if (isEditing) {
       if (st.activeAppPkg && st.activeAppTarget !== state.preset) {
-        $('graphHint').textContent = '可自由调音并保存 · 当前正由「' + (st.activeAppLabel || st.activeAppPkg) + '」专属规则接管';
+        $('graphHint').textContent = '编辑中 · 当前正由「' + (st.activeAppLabel || st.activeAppPkg) + '」专属规则接管';
       } else {
-        $('graphHint').textContent = '直拖圆点或滑推子 · 自动写入模块';
+        $('graphHint').textContent = '直拖圆点或滑推子实时试听 · 调完点右侧「保存」锁定';
+      }
+    } else if (isCustom) {
+      var calTxt = st.externalRoute
+        ? '耳机纯净 EQ（已自动跳过扬声器校准）'
+        : ((st.asym !== false) ? '已自动叠加双扬声场校准' : '纯自定义曲线（双扬校准已关）');
+      if (st.activeAppPkg && st.activeAppTarget !== state.preset) {
+        $('graphHint').textContent = '已锁定防误触 · 当前由「' + (st.activeAppLabel || st.activeAppPkg) + '」接管';
+      } else {
+        $('graphHint').textContent = '已锁定防误触 · ' + calTxt;
       }
     } else if (st.activeAppPkg) {
       $('graphHint').textContent = '当前由「' + (st.activeAppLabel || st.activeAppPkg) + '」专属接管：' + getPresetLabel(st.activeAppTarget);
@@ -1699,7 +1785,8 @@
       $('graphHint').textContent = '系统级常驻生效，免后台 · 插耳机自动避让';
     }
 
-    if (!isCustom) {
+    if (isCustom && !state.nodes.length) loadNodesForPreset(state.preset, true);
+    if (!isEditing) {
       closeFilterMenu();
       return;
     }
@@ -1766,7 +1853,9 @@
       var desc = document.createElement('div'); desc.className = 'p-desc';
       var parsed = parseEqText(s.conf);
       var onCnt = parsed.filter(function (x) { return x.on !== false; }).length;
-      desc.textContent = parsed.length > 0 ? (onCnt + ' / ' + parsed.length + ' 段启用 · 点选编辑') : '平直曲线 · 点选开始调音';
+      desc.textContent = parsed.length > 0
+        ? (onCnt + ' / ' + parsed.length + ' 段启用 · ' + (isAct ? (state.editingCustom ? '编辑中' : '已锁定，点上方编辑') : '点选切换'))
+        : ('平直曲线 · ' + (isAct ? (state.editingCustom ? '编辑中' : '点上方编辑调音') : '点选切换'));
 
       card.appendChild(top);
       card.appendChild(desc);
@@ -1799,9 +1888,11 @@
   }
 
   function selectPreset(presetKey, label) {
+    if (state.saveTimer) saveNodesNow();
     state.delSlotPendingId = null;
     clearTimeout(state.delSlotTimer);
     closeFilterMenu();
+    if (presetKey !== state.preset) state.editingCustom = false;
     state.preset = presetKey;
     if (isCustomPreset(presetKey)) loadNodesForPreset(presetKey, true);
     highlightPresetCards();
@@ -1888,6 +1979,7 @@
       state.nodes = initNodes;
       state.selIdx = 0;
       state.loadedSlotKey = state.preset;
+      state.editingCustom = true;
       resetHistory();
       closeModal('slotModal');
       highlightPresetCards(); renderWorkbench(); renderAppRules(); drawCanvas();
@@ -1905,10 +1997,11 @@
       state.nodes = initNodes;
       state.selIdx = 0;
       state.loadedSlotKey = state.preset;
+      state.editingCustom = true;
       resetHistory();
       closeModal('slotModal');
       highlightPresetCards(); renderWorkbench(); renderAppRules(); drawCanvas();
-      showToast('已新建「' + finalName + '」，现在可以直接调音');
+      showToast('已新建「' + finalName + '」，调完点右上角保存即可锁定');
       $('graphCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
       setTimeout(function () { refresh(false); }, 650);
     } else {
@@ -1941,6 +2034,7 @@
       state.slots = state.slots.filter(function (x) { return x.id !== sid; });
       state.appRules = state.appRules.filter(function (x) { return x.target !== dropKey; });
       state.preset = 'k1_evo';
+      state.editingCustom = false;
       state.loadedSlotKey = null;
       highlightPresetCards(); renderWorkbench(); renderAppRules(); drawCanvas();
       showToast('已删除槽位：' + delName + '（预览）');
@@ -1953,6 +2047,7 @@
       state.slots = state.slots.filter(function (x) { return x.id !== sid; });
       state.appRules = state.appRules.filter(function (x) { return x.target !== dropKey; });
       state.preset = 'k1_evo';
+      state.editingCustom = false;
       state.loadedSlotKey = null;
       highlightPresetCards(); renderWorkbench(); renderAppRules(); drawCanvas();
       showToast('已删除「' + delName + '」，切回 K1 进化版');
@@ -2012,8 +2107,12 @@
     if (activePkg && state.appAuto) {
       var isBp = (st.activeAppTarget === 'bypass');
       var fTag = frameLabel(Number(st.activeAppFrameMs || 0));
+      var vTag = (st.activeAppVolPct != null && Number(st.activeAppVolPct) >= 0) ? ('音量 ' + st.activeAppVolPct + '%') : '';
+      var mTag = mbcModeLabel(st.activeAppMbcMode || '');
       $('appLiveText').textContent = '正在生效：' + (st.activeAppLabel || activePkg)
         + ' → ' + getPresetLabel(st.activeAppTarget)
+        + (vTag ? (' · ' + vTag) : '')
+        + (mTag ? (' · ' + mTag) : '')
         + (fTag ? (' · ' + fTag) : '');
       pill.className = 'app-live-pill' + (isBp ? ' bypass' : '');
     } else {
@@ -2060,43 +2159,77 @@
       del.addEventListener('click', function () { deleteAppRule(r.pkg, r.label); });
       top.appendChild(idWrap); top.appendChild(del);
 
-      var ctrls = document.createElement('div'); ctrls.className = 'arr-controls';
+      var rVol = (r.volPct != null && Number(r.volPct) >= 0) ? Number(r.volPct) : -1;
+      var rMbc = r.mbcMode || '';
+      var showFrame = isCompatFrameUiVisible();
+      var ctrls = document.createElement('div');
+      ctrls.className = 'arr-controls' + (showFrame ? '' : ' no-frame');
       var selT = document.createElement('select'); selT.className = 'pill-select';
       fillTargetSelect(selT, r.target);
       selT.addEventListener('change', function () {
-        upsertAppRule(r.pkg, selT.value, r.frameMs || 0, r.label || r.pkg);
+        upsertAppRule(r.pkg, selT.value, r.frameMs || 0, r.label || r.pkg, rVol, rMbc);
       });
 
-      var selF = document.createElement('select'); selF.className = 'pill-select compact';
-      [[0, '延迟：跟随全局'], [10, '游戏低延迟'], [20, '均衡推荐'], [40, '高解析听歌']].forEach(function (pair) {
+      var selF = document.createElement('select');
+      selF.className = 'pill-select compact' + (showFrame ? '' : ' hidden');
+      [[0, '延迟：跟随'], [10, '低延迟'], [20, '均衡'], [40, '高解析']].forEach(function (pair) {
         var o = document.createElement('option');
         o.value = String(pair[0]); o.textContent = pair[1];
         selF.appendChild(o);
       });
       selF.value = String(r.frameMs || 0);
       selF.addEventListener('change', function () {
-        upsertAppRule(r.pkg, r.target, Number(selF.value), r.label || r.pkg);
+        upsertAppRule(r.pkg, r.target, Number(selF.value), r.label || r.pkg, rVol, rMbc);
+      });
+
+      var selV = document.createElement('select'); selV.className = 'pill-select compact';
+      var volOpts = [[-1, '音量：跟随'], [20, '音量 20%'], [30, '音量 30%'], [40, '音量 40%'],
+        [50, '音量 50%'], [60, '音量 60%'], [70, '音量 70%'], [80, '音量 80%'], [90, '音量 90%'], [100, '音量 100%']];
+      if (rVol >= 0 && !volOpts.some(function (x) { return x[0] === rVol; })) volOpts.push([rVol, '音量 ' + rVol + '%']);
+      volOpts.forEach(function (pair) {
+        var o = document.createElement('option');
+        o.value = String(pair[0]); o.textContent = pair[1];
+        selV.appendChild(o);
+      });
+      selV.value = String(rVol);
+      selV.addEventListener('change', function () {
+        upsertAppRule(r.pkg, r.target, r.frameMs || 0, r.label || r.pkg, Number(selV.value), rMbc);
+      });
+
+      var selM = document.createElement('select'); selM.className = 'pill-select compact';
+      [['', '动态：跟随'], ['standard', '动态：标准'], ['night', '动态：夜间'], ['cinema', '动态：影院']].forEach(function (pair) {
+        var o = document.createElement('option');
+        o.value = pair[0]; o.textContent = pair[1];
+        selM.appendChild(o);
+      });
+      selM.value = rMbc;
+      selM.addEventListener('change', function () {
+        upsertAppRule(r.pkg, r.target, r.frameMs || 0, r.label || r.pkg, rVol, selM.value);
       });
 
       ctrls.appendChild(selT); ctrls.appendChild(selF);
+      ctrls.appendChild(selV); ctrls.appendChild(selM);
       row.appendChild(top); row.appendChild(ctrls);
       box.appendChild(row);
     });
   }
 
-  async function upsertAppRule(pkg, target, frameMs, label) {
+  async function upsertAppRule(pkg, target, frameMs, label, volPct, mbcMode) {
     var cleanLabel = String(label || pkg).replace(/[\r\n\t]/g, ' ').trim() || pkg;
     var fm = (frameMs === 10 || frameMs === 20 || frameMs === 40) ? frameMs : 0;
+    var vp = (volPct != null && Number(volPct) >= 0 && Number(volPct) <= 100) ? Math.round(Number(volPct)) : -1;
+    var mm = (mbcMode === 'standard' || mbcMode === 'night' || mbcMode === 'cinema') ? mbcMode : '';
+    var item = { pkg: pkg, target: target, frameMs: fm, label: cleanLabel, volPct: vp, mbcMode: mm };
 
     function updateLocal() {
       var found = false;
       for (var i = 0; i < state.appRules.length; i++) {
         if (state.appRules[i].pkg === pkg) {
-          state.appRules[i] = { pkg: pkg, target: target, frameMs: fm, label: cleanLabel };
+          state.appRules[i] = item;
           found = true; break;
         }
       }
-      if (!found) state.appRules.push({ pkg: pkg, target: target, frameMs: fm, label: cleanLabel });
+      if (!found) state.appRules.push(item);
     }
 
     if (!state.bin) {
@@ -2106,7 +2239,7 @@
     }
 
     state.holdPollUntil = Date.now() + 1500;
-    var r = await spkeq('app-set "' + pkg + '" "' + target + '" ' + fm + ' "' + toBase64(cleanLabel) + '"');
+    var r = await spkeq('app-set "' + pkg + '" "' + target + '" ' + fm + ' "' + toBase64(cleanLabel) + '" ' + vp + ' "' + (mm || 'follow') + '"');
     if (r.code === 0 && r.stdout.indexOf('OK') === 0) {
       updateLocal(); renderAppRules();
       showToast('已设置：' + cleanLabel + ' → ' + getPresetLabel(target));
@@ -2236,6 +2369,8 @@
         $('assignAppPkg').textContent = a.p;
         fillTargetSelect($('selAssignTarget'), bound ? bound.target : (isCustomPreset(state.preset) ? state.preset : 'k1_evo'));
         $('selAssignFrame').value = String(bound ? (bound.frameMs || 0) : 0);
+        $('selAssignVol').value = String((bound && bound.volPct != null) ? bound.volPct : -1);
+        $('selAssignMbc').value = (bound && bound.mbcMode) ? bound.mbcMode : '';
         $('appAssignBar').classList.remove('hidden');
         renderAppPickerList();
       });
@@ -2267,10 +2402,56 @@
     unavailable: '未检测到功放', write_failed: '写入未通过'
   };
 
+  function isCompatFrameUiVisible() {
+    var st = (state.data && state.data.status) || null;
+    if (!st) return false;
+    return st.engineMode === 'fft' || st.activeEngine === 'compat_fft' || !!st.nativeFused || st.nativeAvailable === false;
+  }
+
+  function syncFrameModeVisibility() {
+    var show = isCompatFrameUiVisible();
+    $('frameModeWrap').classList.toggle('hidden', !show);
+    var af = $('selAssignFrame');
+    if (af) {
+      af.classList.toggle('hidden', !show);
+      if (af.parentElement) af.parentElement.classList.toggle('no-frame', !show);
+    }
+  }
+
+  function overlayEngineConf(st, confText) {
+    if (!confText || typeof confText !== 'string') return st;
+    var out = Object.assign({}, st);
+    var map = {
+      preset: ['preset', 's'], engine_mode: ['engineMode', 's'], mbc_mode: ['mbcMode', 's'],
+      drive: ['drive', 'i'], vbass: ['vbass', 'i'], width: ['width', 'i'],
+      hpf_hz: ['hpfHz', 'i'], frame_ms: ['frameMs', 'i'], pa_drive: ['paDrive', 'i'],
+      mbc: ['mbc', 'b'], vol_adapt: ['volAdapt', 'b'], asym: ['asym', 'b'],
+      smooth_custom: ['smoothCustom', 'b'], app_auto: ['appAuto', 'b'],
+      notify_status: ['notifyStatus', 'b'],
+      bal_port: ['balPort', 'f'], bal_land: ['balLand', 'f'],
+      bass_trim: ['bassTrim', 'f'], mid_trim: ['midTrim', 'f'], treble_trim: ['trebleTrim', 'f']
+    };
+    var lines = confText.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].trim();
+      if (!ln || ln.charAt(0) === '#') continue;
+      var eq = ln.indexOf('=');
+      if (eq <= 0) continue;
+      var k = ln.slice(0, eq).trim(), v = ln.slice(eq + 1).trim();
+      var spec = map[k];
+      if (!spec) continue;
+      if (spec[1] === 's') out[spec[0]] = v;
+      else if (spec[1] === 'b') out[spec[0]] = (v !== '0' && v.toLowerCase() !== 'false' && v.toLowerCase() !== 'off');
+      else if (spec[1] === 'i') { var iv = parseInt(v, 10); if (!isNaN(iv)) out[spec[0]] = iv; }
+      else if (spec[1] === 'f') { var fv = parseFloat(v); if (!isNaN(fv)) out[spec[0]] = fv; }
+    }
+    return out;
+  }
+
   function renderBundle(bundle) {
     state.data = bundle;
-    var st = bundle.status || {};
     var running = !!bundle.running;
+    var st = running ? (bundle.status || {}) : overlayEngineConf(bundle.status || {}, bundle.engineConf);
     var off = !!bundle.masterOff;
     var active = running && !off && !!st.active;
 
@@ -2279,15 +2460,20 @@
     if (typeof bundle.customConf === 'string') state.legacyConf = bundle.customConf;
     state.appAuto = (st.appAuto !== false);
 
-    if (st.version) $('verTag').textContent = st.version;
+    if (st.version) $('verTag').textContent = String(st.version).replace(/^v(\d+\.\d+)\.0$/, 'v$1');
 
     var dot = $('statusDot'), pBtn = $('btnMaster'), abBtn = $('btnAB');
+    var isNativeLive = (st.activeEngine === 'native_iir');
+    var engShort = isNativeLive ? '自研引擎 · 1.5 ms' : ('系统兼容 · ' + (st.effectiveFrameMs || st.frameMs || 20) + ' ms');
     if (!running) {
       dot.className = 'dot off'; pBtn.className = 'power-btn off'; $('masterTxt').textContent = '已停止';
       $('statusSub').textContent = '音效服务未运行，点击右上角开启';
     } else if (off) {
       dot.className = 'dot off'; pBtn.className = 'power-btn off'; $('masterTxt').textContent = '已关闭';
       $('statusSub').textContent = state.abComparing ? '原厂对比中 · 再次点击恢复调音' : '已暂停音效，当前为手机原厂声音';
+    } else if (st.reason === 'CALL_MODE') {
+      dot.className = 'dot bypass'; pBtn.className = 'power-btn on'; $('masterTxt').textContent = '开启';
+      $('statusSub').textContent = '通话 / 语音通话中 · 已自动旁路原厂直出';
     } else if (st.reason === 'APP_BYPASS' && st.activeAppPkg) {
       dot.className = 'dot bypass'; pBtn.className = 'power-btn on'; $('masterTxt').textContent = '开启';
       $('statusSub').textContent = '正在播放 ' + (st.activeAppLabel || st.activeAppPkg) + ' · 原厂直出';
@@ -2296,10 +2482,12 @@
       $('statusSub').textContent = '检测到 ' + (ROUTE_ZH[st.routeName] || '外部音频') + '，已自动避让';
     } else if (st.activeAppPkg) {
       dot.className = 'dot on'; pBtn.className = 'power-btn on'; $('masterTxt').textContent = '开启';
-      $('statusSub').textContent = (st.activeAppLabel || st.activeAppPkg) + ' → ' + getPresetLabel(st.activeAppTarget);
+      $('statusSub').textContent = (st.activeAppLabel || st.activeAppPkg) + ' → ' + getPresetLabel(st.activeAppTarget) + ' · ' + engShort;
     } else {
       dot.className = 'dot on'; pBtn.className = 'power-btn on'; $('masterTxt').textContent = '开启';
-      $('statusSub').textContent = '扬声器生效中 · 免后台全局常驻';
+      $('statusSub').textContent = st.externalRoute
+        ? ('纯净 EQ · ' + (ROUTE_ZH[st.routeName] || '外接音频') + '（已跳过扬声器校准）')
+        : ('生效中 · ' + engShort);
     }
 
     state.abComparing = off;
@@ -2307,7 +2495,11 @@
     abBtn.textContent = off ? '切回调音' : '原厂对比';
 
     var curPreset = st.preset || 'k1_evo';
+    if (Date.now() < state.holdPollUntil && curPreset !== state.preset) {
+      curPreset = state.preset;
+    }
     var presetChanged = (curPreset !== state.preset);
+    if (presetChanged) state.editingCustom = false;
     state.preset = curPreset;
     if (isCustomPreset(curPreset) && state.draggingIdx < 0 && !state.faderDragging && !state.saveTimer) {
       if (presetChanged || state.loadedSlotKey !== curPreset) {
@@ -2319,14 +2511,53 @@
 
     setSeg('segDrive', String(st.drive != null ? st.drive : 1));
     setSeg('segFrame', String(st.frameMs || 20));
+    setSeg('segMbcMode', st.mbcMode || 'standard');
+    setSeg('segEngine', st.engineMode || 'auto');
     setRange('slBass', 'valBass', st.bassTrim || 0, ' dB', false);
     setRange('slMid', 'valMid', st.midTrim || 0, ' dB', false);
     setRange('slTreble', 'valTreble', st.trebleTrim || 0, ' dB', false);
     setRange('slHpf', 'valHpf', st.hpfHz != null ? st.hpfHz : 115, ' Hz', true);
 
+    var vb = (st.vbass != null) ? Number(st.vbass) : 50;
+    var wd = (st.width != null) ? Number(st.width) : 60;
+    if (document.activeElement !== $('slVbass')) $('slVbass').value = vb;
+    if (document.activeElement !== $('slWidth')) $('slWidth').value = wd;
+    paintRange($('slVbass'));
+    paintRange($('slWidth'));
+    $('valVbass').textContent = vb <= 0 ? '已关闭' : (Math.round(vb) + '%');
+    $('valWidth').textContent = wd <= 0 ? '已关闭' : (Math.round(wd) + '%' + (isNativeLive && !st.isLandscape ? ' (待机)' : ''));
+    var isExtLive = !!st.externalRoute;
+    $('nativeFxBox').classList.toggle('inactive', isExtLive || (running && !isNativeLive && st.activeEngine === 'compat_fft'));
+    $('nativeFxPill').textContent = isExtLive ? '耳机已跳过' : (isNativeLive ? '自研 1.5 ms' : '需自研引擎');
+    $('tagVbass').className = 'mini-tag' + (!isExtLive && isNativeLive && vb > 0 ? ' live' : '');
+    $('tagWidth').className = 'mini-tag' + (!isExtLive && isNativeLive && wd > 0 && st.isLandscape ? ' live' : '');
+    $('tagVbass').textContent = isExtLive ? '已跳过' : (isNativeLive ? (vb > 0 ? '生效中' : '已关') : '未激活');
+    $('tagWidth').textContent = isExtLive ? '已跳过' : (isNativeLive ? (wd <= 0 ? '已关' : (st.isLandscape ? '横屏生效' : '竖屏收回')) : '未激活');
+
+    var bp = (st.balPort != null) ? Number(st.balPort) : 0;
+    var bl = (st.balLand != null) ? Number(st.balLand) : 0;
+    if (document.activeElement !== $('slBalPort')) $('slBalPort').value = bp;
+    if (document.activeElement !== $('slBalLand')) $('slBalLand').value = bl;
+    paintRange($('slBalPort'));
+    paintRange($('slBalLand'));
+    $('valBalPort').textContent = fmtBalance(bp, false);
+    $('valBalLand').textContent = fmtBalance(bl, true);
+    $('mbcModeWrap').style.opacity = (st.mbc === false) ? '0.48' : '';
+    syncFrameModeVisibility();
+    $('btnNativeReset').classList.toggle('hidden', !st.nativeFused);
+    $('engineHint').textContent = st.nativeFused
+      ? '已触发开机熔断，当前使用系统兼容'
+      : (st.engineMode === 'fft'
+        ? '已手动切至系统兼容（可随时切回）'
+        : (st.nativeAvailable ? '自研低延迟引擎已就绪（1.5 ms）' : '重启后挂载自研引擎，当前使用系统兼容'));
+    $('stEngine').textContent = isNativeLive
+      ? '自研时域引擎 (1.5 ms)'
+      : (st.activeEngine === 'compat_fft' ? ('系统兼容 (' + (st.effectiveFrameMs || st.frameMs || 20) + ' ms)') : '待机 / 已旁路');
+
     $('swMbc').checked = st.mbc !== false;
     $('swVolAdapt').checked = st.volAdapt !== false;
     $('swAsym').checked = st.asym !== false;
+    if ($('swNotifyStatus')) $('swNotifyStatus').checked = st.notifyStatus !== false;
     $('swAllDev').checked = !!bundle.allDevices;
 
     var pa = st.pa || {};
@@ -2353,9 +2584,25 @@
     }
   }
 
+  function paintRange(sl) {
+    if (!sl) return;
+    var min = Number(sl.min || 0), max = Number(sl.max || 100), val = Number(sl.value || 0);
+    var span = Math.max(1e-6, max - min);
+    var pct = Math.max(0, Math.min(100, (val - min) / span * 100));
+    if (min < 0 && max > 0) {
+      var mid = (0 - min) / span * 100;
+      sl.style.setProperty('--fa', Math.min(mid, pct).toFixed(2) + '%');
+      sl.style.setProperty('--fb', Math.max(mid, pct).toFixed(2) + '%');
+    } else {
+      sl.style.setProperty('--fa', '0%');
+      sl.style.setProperty('--fb', pct.toFixed(2) + '%');
+    }
+  }
+
   function setRange(slId, valId, val, unit, zeroAsOff) {
     var sl = $(slId);
     if (document.activeElement !== sl) sl.value = val;
+    paintRange(sl);
     var n = Number(val);
     $(valId).textContent = (zeroAsOff && n <= 0) ? '已关闭'
       : ((n > 0 && !zeroAsOff ? '+' : '') + (zeroAsOff ? Math.round(n) : n.toFixed(1)) + unit);
@@ -2405,9 +2652,18 @@
     });
 
     // 对照曲线 / 叠加视图 / 悬浮图例
+    function setLegendVisible(vis) {
+      state.legendVisible = !!vis;
+      try { localStorage.setItem('spkeq_legend_show', state.legendVisible ? '1' : '0'); } catch (_) {}
+      syncLegendUi();
+    }
+    ['mousedown', 'touchstart', 'pointerdown'].forEach(function (ev) {
+      $('floatLegend').addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+    });
     $('selRefCurve').addEventListener('change', function () {
       state.refCurve = this.value;
       state.showRef = (this.value !== 'none');
+      state.showRefBot = (this.value === 'music' || this.value === 'common');
       try { localStorage.setItem('spkeq_ref_curve', state.refCurve); } catch (_) {}
       drawCanvas();
     });
@@ -2417,12 +2673,19 @@
       drawCanvas();
       showToast(state.stackView ? '已切换：原厂 + 本模块叠加总响应' : '已切换：独立 EQ 曲线对照');
     });
-    $('btnLegendToggle').addEventListener('click', function () {
-      state.legendCollapsed = !state.legendCollapsed;
-      syncLegendUi();
+    $('btnLegendShow').addEventListener('click', function () {
+      setLegendVisible(!state.legendVisible);
+    });
+    $('btnLegendToggle').addEventListener('click', function (e) {
+      e.stopPropagation();
+      setLegendVisible(false);
     });
     $('lgRefItem').addEventListener('click', function () {
       state.showRef = !state.showRef;
+      drawCanvas();
+    });
+    $('lgRefBotItem').addEventListener('click', function () {
+      state.showRefBot = !state.showRefBot;
       drawCanvas();
     });
     $('lgBotItem').addEventListener('click', function () {
@@ -2454,6 +2717,27 @@
     $('btnCopyToCustom').addEventListener('click', function () {
       var base = PRESET_BLUEPRINTS[state.preset] ? state.preset : 'k1_evo';
       openSlotModal('create', null, base, getPresetLabel(base) + ' · 微调');
+    });
+    $('btnEditCustom').addEventListener('click', function () {
+      if (!isCustomPreset(state.preset)) return;
+      state.holdPollUntil = Date.now() + 1600;
+      if (!state.nodes.length) loadNodesForPreset(state.preset, true);
+      state.editingCustom = true;
+      highlightPresetCards();
+      renderWorkbench();
+      drawCanvas();
+    });
+    $('btnSaveCustom').addEventListener('click', async function () {
+      if (!isCustomPreset(state.preset)) return;
+      await saveNodesNow();
+      state.editingCustom = false;
+      state.justSavedUntil = Date.now() + 2000;
+      closeFilterMenu();
+      highlightPresetCards();
+      renderWorkbench();
+      drawCanvas();
+      var asymOn = !state.data || !state.data.status || state.data.status.asym !== false;
+      showToast(asymOn ? '已保存并锁定，当前显示双扬校准曲线' : '已保存并锁定调音');
     });
 
     $('btnSlotRename').addEventListener('click', function () {
@@ -2502,7 +2786,9 @@
         state.pickedApp.p,
         $('selAssignTarget').value,
         Number($('selAssignFrame').value || 0),
-        state.pickedApp.n || state.pickedApp.p
+        state.pickedApp.n || state.pickedApp.p,
+        Number($('selAssignVol').value),
+        $('selAssignMbc').value || ''
       );
       if (ok) closeModal('appModal');
     });
@@ -2598,10 +2884,90 @@
       var b = e.target.closest('.seg'); if (!b) return;
       setParam('frame_ms', b.getAttribute('data-val'), '已切换：' + b.textContent);
     });
+    $('segMbcMode').addEventListener('click', function (e) {
+      var b = e.target.closest('.seg'); if (!b) return;
+      setParam('mbc_mode', b.getAttribute('data-val'), '动态风格：' + b.textContent);
+    });
+    $('segEngine').addEventListener('click', function (e) {
+      var b = e.target.closest('.seg'); if (!b) return;
+      var v = b.getAttribute('data-val');
+      if (state.data && state.data.status) {
+        state.data.status.engineMode = v;
+        if (v === 'auto' && state.data.status.nativeAvailable && !state.data.status.nativeFused) {
+          state.data.status.activeEngine = 'native_iir';
+        } else if (v === 'fft') {
+          state.data.status.activeEngine = 'compat_fft';
+        }
+      }
+      setSeg('segEngine', v);
+      syncFrameModeVisibility();
+      renderAppRules();
+      setParam('engine_mode', v, v === 'auto' ? '已设为自研低延迟引擎（1.5 ms）' : '已切换为系统兼容模式');
+    });
+    $('btnNativeReset').addEventListener('click', async function () {
+      await spkeq('native-reset');
+      showToast('已清除原生引擎熔断标记，重启后重新启用');
+      setTimeout(function () { refresh(false); }, 550);
+    });
+
+    function bindPctRange(id, valId, key) {
+      var el = $(id);
+      paintRange(el);
+      el.addEventListener('input', function () {
+        paintRange(el);
+        var n = Math.round(Number(el.value));
+        $(valId).textContent = n <= 0 ? '已关闭' : (n + '%');
+      });
+      el.addEventListener('change', function () {
+        setParam(key, String(Math.round(Number(el.value))));
+      });
+    }
+    bindPctRange('slVbass', 'valVbass', 'vbass');
+    bindPctRange('slWidth', 'valWidth', 'width');
+    $('btnResetFx').addEventListener('click', async function () {
+      state.holdPollUntil = Date.now() + 1400;
+      $('slVbass').value = 50; $('slWidth').value = 60;
+      paintRange($('slVbass')); paintRange($('slWidth'));
+      $('valVbass').textContent = '50%'; $('valWidth').textContent = '60%';
+      if (!state.bin) { showToast('空间与低音已恢复推荐值（预览）'); return; }
+      await spkeq('set-multi vbass=50 width=60');
+      showToast('空间与低音已恢复推荐（50% / 60%）');
+      setTimeout(function () { refresh(false); }, 500);
+    });
+
+    function bindBalRange(id, valId, key, isLand) {
+      var el = $(id);
+      paintRange(el);
+      el.addEventListener('input', function () {
+        paintRange(el);
+        $(valId).textContent = fmtBalance(el.value, isLand);
+      });
+      el.addEventListener('change', function () {
+        setParam(key, Number(el.value).toFixed(1));
+      });
+      el.addEventListener('dblclick', function () {
+        el.value = 0; paintRange(el); $(valId).textContent = '居中';
+        setParam(key, '0.0');
+      });
+    }
+    bindBalRange('slBalPort', 'valBalPort', 'bal_port', false);
+    bindBalRange('slBalLand', 'valBalLand', 'bal_land', true);
+    $('btnResetBal').addEventListener('click', async function () {
+      state.holdPollUntil = Date.now() + 1400;
+      $('slBalPort').value = 0; $('slBalLand').value = 0;
+      paintRange($('slBalPort')); paintRange($('slBalLand'));
+      $('valBalPort').textContent = '居中'; $('valBalLand').textContent = '居中';
+      if (!state.bin) { showToast('横竖屏平衡已归中（预览）'); return; }
+      await spkeq('set-multi bal_port=0.0 bal_land=0.0');
+      showToast('横竖屏平衡已归中');
+      setTimeout(function () { refresh(false); }, 500);
+    });
 
     function bindRange(id, valId, key, unit, zeroAsOff) {
       var el = $(id);
+      paintRange(el);
       el.addEventListener('input', function () {
+        paintRange(el);
         var n = Number(el.value);
         $(valId).textContent = (zeroAsOff && n <= 0) ? '已关闭'
           : ((n > 0 && !zeroAsOff ? '+' : '') + (zeroAsOff ? Math.round(n) : n.toFixed(1)) + unit);
@@ -2610,9 +2976,15 @@
         var v = zeroAsOff
           ? (Number(el.value) > 0 && Number(el.value) < 60 ? 60 : Math.round(Number(el.value)))
           : Number(el.value).toFixed(1);
-        if (zeroAsOff) el.value = v;
+        if (zeroAsOff) { el.value = v; paintRange(el); }
         setParam(key, v);
       });
+      if (!zeroAsOff) {
+        el.addEventListener('dblclick', function () {
+          el.value = 0; paintRange(el); $(valId).textContent = '0.0' + unit;
+          setParam(key, '0.0');
+        });
+      }
     }
     bindRange('slBass', 'valBass', 'bass_trim', ' dB', false);
     bindRange('slMid', 'valMid', 'mid_trim', ' dB', false);
@@ -2635,7 +3007,20 @@
 
     $('swMbc').addEventListener('change', function () { setParam('mbc', this.checked ? '1' : '0'); });
     $('swVolAdapt').addEventListener('change', function () { setParam('vol_adapt', this.checked ? '1' : '0'); });
-    $('swAsym').addEventListener('change', function () { setParam('asym', this.checked ? '1' : '0'); });
+    $('swAsym').addEventListener('change', function () {
+      var on = this.checked;
+      if (state.data && state.data.status) state.data.status.asym = on;
+      state.justSavedUntil = Date.now() + 1400;
+      renderWorkbench();
+      drawCanvas();
+      setParam('asym', on ? '1' : '0');
+    });
+    if ($('swNotifyStatus')) {
+      $('swNotifyStatus').addEventListener('change', function () {
+        setParam('notify_status', this.checked ? '1' : '0',
+          this.checked ? '已开启状态栏常驻通知' : '已关闭状态栏常驻通知');
+      });
+    }
     $('swAllDev').addEventListener('change', async function () {
       state.holdPollUntil = Date.now() + 1400;
       await spkeq('all-devices ' + (this.checked ? '1' : '0'));
