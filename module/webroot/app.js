@@ -108,9 +108,9 @@
       { f: 13000, g:  2.0, q: 1.30, t: 'HS', on: true }
     ],
     bass: [
-      { f: 170,   g:  6.8, q: 0.95, t: 'PK', on: true },
-      { f: 285,   g:  4.8, q: 1.10, t: 'PK', on: true },
-      { f: 780,   g: -2.4, q: 1.30, t: 'PK', on: true },
+      { f: 180,   g:  5.8, q: 0.95, t: 'PK', on: true },
+      { f: 290,   g:  4.2, q: 1.10, t: 'PK', on: true },
+      { f: 920,   g: -2.6, q: 1.45, t: 'PK', on: true },
       { f: 2250,  g:  0.8, q: 1.35, t: 'PK', on: true },
       { f: 3800,  g: -1.5, q: 1.40, t: 'PK', on: true },
       { f: 9500,  g: -2.2, q: 1.10, t: 'HS', on: true }
@@ -118,7 +118,7 @@
     balanced: [
       { f: 210,   g:  4.2, q: 0.98, t: 'PK', on: true },
       { f: 390,   g:  2.0, q: 1.10, t: 'PK', on: true },
-      { f: 1050,  g: -1.0, q: 1.50, t: 'PK', on: true },
+      { f: 920,   g: -2.2, q: 1.55, t: 'PK', on: true },
       { f: 2250,  g:  2.0, q: 1.25, t: 'PK', on: true },
       { f: 5500,  g:  2.0, q: 2.00, t: 'PK', on: true },
       { f: 8950,  g:  3.2, q: 1.50, t: 'PK', on: true },
@@ -678,11 +678,11 @@
   }
   function dspPostEqDb(f, preset) {
     if (preset === 'bass') {
-      return dspBell(f, 170, 6.8, 0.95) + dspBell(f, 285, 4.8, 1.10) + dspBell(f, 780, -2.4, 1.30)
+      return dspBell(f, 180, 5.8, 0.95) + dspBell(f, 290, 4.2, 1.10) + dspBell(f, 920, -2.6, 1.45)
         + dspBell(f, 2250, 0.8, 1.35) + dspBell(f, 3800, -1.5, 1.40) + dspHighShelf(f, 9500, -2.2, 1.10);
     }
     if (preset === 'balanced') {
-      return dspBell(f, 210, 4.2, 0.98) + dspBell(f, 390, 2.0, 1.10) + dspBell(f, 1050, -1.0, 1.50)
+      return dspBell(f, 210, 4.2, 0.98) + dspBell(f, 390, 2.0, 1.10) + dspBell(f, 920, -2.2, 1.55)
         + dspBell(f, 2250, 2.0, 1.25) + dspBell(f, 5500, 2.0, 2.00)
         + dspBell(f, 8950, 3.2, 1.50) + dspHighShelf(f, 12200, 1.2, 1.15);
     }
@@ -715,17 +715,23 @@
     var effHpf = isExt ? 0 : baseHpf, lowF = 0, hiF = 0;
     if (volAdapt) {
       if (v160 < 95) lowF = Math.max(0, Math.min(1, (95 - v160) / 65));
-      else if (v160 > 125) {
-        hiF = Math.max(0, Math.min(1, (v160 - 125) / 35));
+      else if (v160 > 102) {
+        hiF = Math.max(0, Math.min(1, (v160 - 102) / 58));
         if (effHpf > 0) effHpf += (preset === 'bass' ? 38 : 28) * hiF;
       }
     }
     var pre = isExt ? 0 : Math.max(-24, Math.min(12, dspPreEqDb(f, speakerMode, effHpf, preset)));
     var post = dspPostEqDb(f, preset);
+    var isK1 = (preset === 'k1_evo');
+    var adaptLoF = isK1 ? 185 : (preset === 'bass' ? 180 : 210);
+    var adaptHiF = isK1 ? 8200 : 9000;
+    var adaptCutLoF = isK1 ? 175 : (preset === 'bass' ? 170 : 200);
+    var adaptCutHiF = isK1 ? 8000 : 9000;
     if (lowF > 0) {
-      post += lowF * (dspBell(f, preset === 'bass' ? 165 : 185, preset === 'bass' ? 2.2 : 2.5, 1.1) + dspBell(f, 8200, 1.4, 1.2));
+      post += lowF * (dspBell(f, adaptLoF, preset === 'bass' ? 2.2 : 2.5, 1.1) + dspBell(f, adaptHiF, 1.4, 1.2));
     } else if (hiF > 0) {
-      post -= hiF * (dspBell(f, preset === 'bass' ? 155 : 175, preset === 'bass' ? 2.8 : 2.2, 1.1) + dspBell(f, 8000, 0.8, 1.4));
+      post -= hiF * (dspBell(f, adaptCutLoF, preset === 'bass' ? 2.8 : 2.2, 1.1) + dspBell(f, adaptCutHiF, 1.6, 1.35));
+      if (isK1) post -= hiF * dspBell(f, 3300, 1.4, 1.8);
     }
     var bt = Number(s.bassTrim || 0), mt = Number(s.midTrim || 0), tt = Number(s.trebleTrim || 0);
     if (Math.abs(bt) > 0.01) post += dspBell(f, 190, bt, 1.05);
@@ -748,8 +754,8 @@
     var lowF = 0, hiF = 0;
     if (volAdapt) {
       if (v160 < 95) lowF = Math.max(0, Math.min(1, (95 - v160) / 65));
-      else if (v160 > 125) {
-        hiF = Math.max(0, Math.min(1, (v160 - 125) / 35));
+      else if (v160 > 102) {
+        hiF = Math.max(0, Math.min(1, (v160 - 102) / 58));
         if (effHpf > 0) effHpf += 28 * hiF;
       }
     }
@@ -757,9 +763,9 @@
     var pre = Math.max(-24, Math.min(12, preRaw));
     var post = evalAllNodes(nodes, f);
     if (lowF > 0) {
-      post += lowF * (dspBell(f, 185, 2.5, 1.1) + dspBell(f, 8200, 1.4, 1.2));
+      post += lowF * (dspBell(f, 210, 2.5, 1.1) + dspBell(f, 9000, 1.4, 1.2));
     } else if (hiF > 0) {
-      post -= hiF * (dspBell(f, 175, 2.2, 1.1) + dspBell(f, 8000, 0.8, 1.4));
+      post -= hiF * (dspBell(f, 200, 2.2, 1.1) + dspBell(f, 9000, 1.6, 1.35));
     }
     var bt = Number(s.bassTrim || 0), mt = Number(s.midTrim || 0), tt = Number(s.trebleTrim || 0);
     if (Math.abs(bt) > 0.01) post += dspBell(f, 190, bt, 1.05);

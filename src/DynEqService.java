@@ -969,19 +969,19 @@ public class DynEqService {
     static void appendPostPresetBiquads(List<float[]> dst, String preset) {
         switch (preset) {
             case "bass":
-                // 澎湃低音（一加13 实测重构·暖厚重低频倾斜）：强推 170/285Hz 鼓腔弹性 + 挖除 780Hz 浑浊 + 柔化高频不刺耳
-                dst.add(new float[]{170f,   6.8f, 0.95f, 0f});
-                dst.add(new float[]{285f,   4.8f, 1.10f, 0f});
-                dst.add(new float[]{780f,  -2.4f, 1.30f, 0f});
+                // 澎湃低音（一加13 实测重构·暖厚重低频倾斜）：聚焦 180/290Hz 鼓腔弹性 + 压平实测 920Hz 鼻音峰 + 柔化高频
+                dst.add(new float[]{180f,   5.8f, 0.95f, 0f});
+                dst.add(new float[]{290f,   4.2f, 1.10f, 0f});
+                dst.add(new float[]{920f,  -2.6f, 1.45f, 0f});
                 dst.add(new float[]{2250f,  0.8f, 1.35f, 0f});
                 dst.add(new float[]{3800f, -1.5f, 1.40f, 0f});
                 dst.add(new float[]{9500f, -2.2f, 1.10f, 6f});
                 break;
             case "balanced":
-                // 均衡自然（一加13 实测监听平直）：补平 210/390Hz 低频滚降 + 压平 1050Hz 鼻音峰 + 填补 2.25k/5.5k/8.95k 实测洼地
+                // 均衡自然（一加13 实测监听平直）：补平 210/390Hz 低频滚降 + 压平实测 920Hz 鼻音峰 + 填补 2.25k/5.5k/8.95k 实测洼地
                 dst.add(new float[]{210f,   4.2f, 0.98f, 0f});
                 dst.add(new float[]{390f,   2.0f, 1.10f, 0f});
-                dst.add(new float[]{1050f, -1.0f, 1.50f, 0f});
+                dst.add(new float[]{920f,  -2.2f, 1.55f, 0f});
                 dst.add(new float[]{2250f,  2.0f, 1.25f, 0f});
                 dst.add(new float[]{5500f,  2.0f, 2.00f, 0f});
                 dst.add(new float[]{8950f,  3.2f, 1.50f, 0f});
@@ -1024,11 +1024,11 @@ public class DynEqService {
     static double postEqPresetDb(double f, String preset) {
         switch (preset) {
             case "bass":
-                return bell(f, 170.0, 6.8, 0.95) + bell(f, 285.0, 4.8, 1.10) + bell(f, 780.0, -2.4, 1.30)
+                return bell(f, 180.0, 5.8, 0.95) + bell(f, 290.0, 4.2, 1.10) + bell(f, 920.0, -2.6, 1.45)
                         + bell(f, 2250.0, 0.8, 1.35) + bell(f, 3800.0, -1.5, 1.40)
                         + highShelf(f, 9500.0, -2.2, 1.10);
             case "balanced":
-                return bell(f, 210.0, 4.2, 0.98) + bell(f, 390.0, 2.0, 1.10) + bell(f, 1050.0, -1.0, 1.50)
+                return bell(f, 210.0, 4.2, 0.98) + bell(f, 390.0, 2.0, 1.10) + bell(f, 920.0, -2.2, 1.55)
                         + bell(f, 2250.0, 2.0, 1.25) + bell(f, 5500.0, 2.0, 2.00)
                         + bell(f, 8950.0, 3.2, 1.50) + highShelf(f, 12200.0, 1.2, 1.15);
             case "punch":
@@ -1089,11 +1089,11 @@ public class DynEqService {
                 lowFactor = clamp((95f - v160) / 65f, 0f, 1f);
                 effInGain += 2.2f * lowFactor;
                 effLimThr = -2.5f;
-            } else if (v160 > 125f) {
-                hiFactor = clamp((v160 - 125f) / 35f, 0f, 1f);
+            } else if (v160 > 102f) {
+                hiFactor = clamp((v160 - 102f) / 58f, 0f, 1f);
                 if (effHpf > 0f) effHpf += ("bass".equals(cfg.preset) ? 38f : 28f) * hiFactor;
-                effInGain -= ("bass".equals(cfg.preset) ? 1.4f : 1.2f) * hiFactor;
-                effLimThr = -3.0f - ("bass".equals(cfg.preset) ? 6.2f : 6.0f) * hiFactor;
+                effInGain -= ("bass".equals(cfg.preset) ? 1.8f : 1.6f) * hiFactor;
+                effLimThr = -3.0f - ("bass".equals(cfg.preset) ? 6.5f : 6.0f) * hiFactor;
             }
         }
         if ("night".equals(cfg.mbcMode) && cfg.mbcEnabled) {
@@ -1149,13 +1149,20 @@ public class DynEqService {
                 out.mbcBands.add(new float[]{3600f,  -16.5f, 2.0f, 6.0f, 75.0f, 10.0f, 0f, 1.8f + driveMk * 0.8f});
                 out.mbcBands.add(new float[]{6800f,  -19.0f, 2.8f, 2.5f, 45.0f,  6.0f, 0f, 0.8f + driveMk * 0.4f});
                 out.mbcBands.add(new float[]{24000f, -21.0f, 2.0f, 4.0f, 60.0f,  8.0f, 0f, 1.0f + driveMk * 0.5f});
-            } else {
-                // 标准 5 段软拐点 MBC
+            } else if ("k1_evo".equals(cfg.preset)) {
+                // K1 进化版保留原版人声/高频推力 MBC 染色
                 out.mbcBands.add(new float[]{280f,   -17.0f, 2.2f, 6.0f, 65.0f,  8.0f, 0f, 1.8f + driveMk * 0.7f});
                 out.mbcBands.add(new float[]{900f,   -22.0f, 2.5f, 8.0f, 80.0f,  8.0f, 0f, 0.0f + driveMk * 0.2f});
                 out.mbcBands.add(new float[]{3600f,  -16.5f, 2.0f, 6.0f, 75.0f, 10.0f, 0f, 2.2f + driveMk * 1.0f});
                 out.mbcBands.add(new float[]{6800f,  -19.0f, 2.8f, 2.5f, 45.0f,  6.0f, 0f, 1.0f + driveMk * 0.5f});
                 out.mbcBands.add(new float[]{24000f, -21.0f, 2.0f, 4.0f, 60.0f,  8.0f, 0f, 1.5f + driveMk * 0.6f});
+            } else {
+                // 非 K1 预设：中性透明 5 段软拐点 MBC（仅做动态稳态与去齿音，不叠 K1 音色偏置）
+                out.mbcBands.add(new float[]{280f,   -17.0f, 2.2f, 6.0f, 65.0f,  8.0f, 0f, 0.5f + driveMk * 0.4f});
+                out.mbcBands.add(new float[]{920f,   -22.0f, 2.4f, 8.0f, 80.0f,  8.0f, 0f, 0.0f + driveMk * 0.3f});
+                out.mbcBands.add(new float[]{3600f,  -16.5f, 2.0f, 6.0f, 75.0f, 10.0f, 0f, 0.4f + driveMk * 0.4f});
+                out.mbcBands.add(new float[]{6800f,  -19.0f, 2.8f, 2.5f, 45.0f,  6.0f, 0f, 0.0f + driveMk * 0.3f});
+                out.mbcBands.add(new float[]{24000f, -21.0f, 2.0f, 4.0f, 60.0f,  8.0f, 0f, 0.4f + driveMk * 0.4f});
             }
             out.mbcEnabled = !out.mbcBands.isEmpty();
         } else {
@@ -1220,14 +1227,20 @@ public class DynEqService {
         } else if (customInterp == null) {
             appendPostPresetBiquads(sharedPost, cfg.preset);
         }
+        boolean isK1 = "k1_evo".equals(cfg.preset);
+        float adaptLoF = isK1 ? 185f : ("bass".equals(cfg.preset) ? 180f : 210f);
+        float adaptHiF = isK1 ? 8200f : 9000f;
+        float adaptCutLoF = isK1 ? 175f : ("bass".equals(cfg.preset) ? 170f : 200f);
+        float adaptCutHiF = isK1 ? 8000f : 9000f;
         if (lowFactor > 0f) {
-            sharedPost.add(new float[]{"bass".equals(cfg.preset) ? 165f : 185f,
-                    lowFactor * ("bass".equals(cfg.preset) ? 2.2f : 2.5f), 1.1f, 0f});
-            sharedPost.add(new float[]{8200f, lowFactor * 1.4f, 1.2f, 0f});
+            sharedPost.add(new float[]{adaptLoF, lowFactor * ("bass".equals(cfg.preset) ? 2.2f : 2.5f), 1.1f, 0f});
+            sharedPost.add(new float[]{adaptHiF, lowFactor * 1.4f, 1.2f, 0f});
         } else if (hiFactor > 0f) {
-            sharedPost.add(new float[]{"bass".equals(cfg.preset) ? 155f : 175f,
-                    -hiFactor * ("bass".equals(cfg.preset) ? 2.8f : 2.2f), 1.1f, 0f});
-            sharedPost.add(new float[]{8000f, -hiFactor * 0.8f, 1.4f, 0f});
+            sharedPost.add(new float[]{adaptCutLoF, -hiFactor * ("bass".equals(cfg.preset) ? 2.8f : 2.2f), 1.1f, 0f});
+            sharedPost.add(new float[]{adaptCutHiF, -hiFactor * 1.6f, 1.35f, 0f});
+            if (isK1) {
+                sharedPost.add(new float[]{3300f, -hiFactor * 1.4f, 1.8f, 0f});
+            }
         }
         if (Math.abs(cfg.bassTrim) > 0.01f) sharedPost.add(new float[]{190f, cfg.bassTrim, 1.05f, 0f});
         if (Math.abs(cfg.midTrim) > 0.01f) sharedPost.add(new float[]{2200f, cfg.midTrim, 0.85f, 0f});
@@ -1256,11 +1269,14 @@ public class DynEqService {
             // PostEq：音乐调音 + ISO-226 音量自适应 + 三频快调
             double post = (customInterp != null) ? customInterp[i] : postEqPresetDb(f, cfg.preset);
             if (lowFactor > 0f) {
-                post += lowFactor * (bell(f, "bass".equals(cfg.preset) ? 165.0 : 185.0,
-                        "bass".equals(cfg.preset) ? 2.2 : 2.5, 1.1) + bell(f, 8200.0, 1.4, 1.2));
+                post += lowFactor * (bell(f, adaptLoF, "bass".equals(cfg.preset) ? 2.2 : 2.5, 1.1)
+                        + bell(f, adaptHiF, 1.4, 1.2));
             } else if (hiFactor > 0f) {
-                post -= hiFactor * (bell(f, "bass".equals(cfg.preset) ? 155.0 : 175.0,
-                        "bass".equals(cfg.preset) ? 2.8 : 2.2, 1.1) + bell(f, 8000.0, 0.8, 1.4));
+                post -= hiFactor * (bell(f, adaptCutLoF, "bass".equals(cfg.preset) ? 2.8 : 2.2, 1.1)
+                        + bell(f, adaptCutHiF, 1.6, 1.35));
+                if (isK1) {
+                    post -= hiFactor * bell(f, 3300.0, 1.4, 1.8);
+                }
             }
             if (Math.abs(cfg.bassTrim) > 0.01f) {
                 post += bell(f, 190.0, cfg.bassTrim, 1.05);
