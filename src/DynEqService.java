@@ -2296,7 +2296,33 @@ public class DynEqService {
             return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
         }
 
-        private static android.app.PendingIntent buildWebUiPendingIntent(String modId) {
+        private static String resolveWebUiTarget(String modId) {
+            String[] ksuPkgs = {
+                "me.weishu.kernelsu",
+                "com.rifsxd.ksunext",
+                "com.sukisu.ultra"
+            };
+            String[] roots = {"/data/user/0/", "/data/data/"};
+            for (String pkg : ksuPkgs) {
+                for (String root : roots) {
+                    String xml = readText(root + pkg + "/shared_prefs/settings.xml");
+                    if (xml == null || xml.isEmpty()) continue;
+                    int idx = xml.indexOf("name=\"intent_token\"");
+                    if (idx < 0) continue;
+                    int gt = xml.indexOf('>', idx);
+                    int lt = gt > 0 ? xml.indexOf('<', gt + 1) : -1;
+                    if (gt > 0 && lt > gt + 1) {
+                        String tok = xml.substring(gt + 1, lt).trim();
+                        if (!tok.isEmpty()) {
+                            return pkg + "|ksu://webui?id=" + modId + "&token=" + tok;
+                        }
+                    }
+                }
+            }
+            return "";
+        }
+
+        private static android.app.PendingIntent buildWebUiPendingIntent(String modId, String webuiTarget) {
             try {
                 try { android.os.Looper.prepare(); } catch (Throwable ignored) {}
                 Class<?> atCls = Class.forName("android.app.ActivityThread");
@@ -2305,9 +2331,28 @@ public class DynEqService {
                         (android.content.Context) atCls.getMethod("getSystemContext").invoke(at);
                 if (ctx == null) return null;
                 PackageManager pm = ctx.getPackageManager();
-                Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("ksu://webui/" + modId));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                if (pm == null || pm.resolveActivity(intent, 0) == null) {
+                Intent intent = null;
+                if (webuiTarget != null && !webuiTarget.isEmpty()) {
+                    int sep = webuiTarget.indexOf('|');
+                    if (sep > 0 && sep + 1 < webuiTarget.length()) {
+                        String pkg = webuiTarget.substring(0, sep);
+                        String uri = webuiTarget.substring(sep + 1);
+                        Intent cand = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri));
+                        cand.setPackage(pkg);
+                        cand.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        if (pm == null || pm.resolveActivity(cand, 0) != null) {
+                            intent = cand;
+                        }
+                    }
+                }
+                if (intent == null) {
+                    Intent cand = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("ksu://webui/" + modId));
+                    cand.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    if (pm != null && pm.resolveActivity(cand, 0) != null) {
+                        intent = cand;
+                    }
+                }
+                if (intent == null) {
                     String[][] fallbacks = {
                         {"io.github.a13e300.ksuwebui", "io.github.a13e300.ksuwebui.WebUIActivity"},
                         {"com.dergoogler.mmrl.wx", "com.dergoogler.mmrl.wx.ui.activity.webui.WebUIActivity"},
@@ -2325,6 +2370,7 @@ public class DynEqService {
                         }
                     }
                 }
+                if (intent == null) return null;
                 int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE;
                 return android.app.PendingIntent.getActivity(ctx, SYS_NOTIF_ID, intent, flags);
             } catch (Throwable ignored) {
@@ -2332,7 +2378,7 @@ public class DynEqService {
             }
         }
 
-        static boolean postNativeAsSystem(String title, String body) {
+        static boolean postNativeAsSystem(String title, String body, String webuiTarget) {
             try {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
                 Object binder = sm.getMethod("getService", String.class).invoke(null, "notification");
@@ -2371,7 +2417,7 @@ public class DynEqService {
                 n.extras.putString("android.title", title);
                 n.extras.putString("android.text", body);
                 n.extras.putString("android.substName", "一加13 扬声器音效");
-                android.app.PendingIntent pi = buildWebUiPendingIntent(MOD_ID);
+                android.app.PendingIntent pi = buildWebUiPendingIntent(MOD_ID, webuiTarget);
                 if (pi != null) n.contentIntent = pi;
 
                 nm.getClass().getMethod("enqueueNotificationWithTag",
@@ -2426,9 +2472,11 @@ public class DynEqService {
         private void postAsShell(String title, String body) {
             try {
                 ensureNotifDex();
+                String webuiTarget = resolveWebUiTarget(MOD_ID);
                 String cmdStr = "CLASSPATH=" + NOTIF_DEX_TMP
                         + " /system/bin/app_process /system/bin DynEqService --post-notif "
-                        + shQuote(title) + " " + shQuote(body);
+                        + shQuote(title) + " " + shQuote(body)
+                        + (webuiTarget.isEmpty() ? "" : " " + shQuote(webuiTarget));
                 ProcessBuilder pb = new ProcessBuilder("su", "1000", "-c", cmdStr);
                 pb.redirectErrorStream(true);
                 Process p = pb.start();
@@ -2695,7 +2743,8 @@ public class DynEqService {
         if (args != null && args.length >= 3 && "--post-notif".equals(args[0])) {
             logToFile = false;
             quietStdout = true;
-            boolean ok = StatusNotifier.postNativeAsSystem(args[1], args[2]);
+            String webuiTarget = args.length >= 4 ? args[3] : "";
+            boolean ok = StatusNotifier.postNativeAsSystem(args[1], args[2], webuiTarget);
             System.out.println(ok ? "OK_NOTIF" : "ERR_NOTIF");
             if (!ok) System.exit(1);
             return;
