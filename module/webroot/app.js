@@ -1076,13 +1076,15 @@
       return;
     }
 
-    // ---- 查看模式（内置预设 & 已保存锁定的自定义槽位）：绘制实时双扬校准净频响 ----
+    // ---- 查看模式（内置预设 & 已保存锁定的自定义槽位）：直接以实时声学校准模型绘制，避免切预设时 0ms→650ms 二次跳变 ----
     var freqs = (st && st.plotFreqs) ? st.plotFreqs : null;
     var cTop = (st && st.curveTop) ? st.curveTop : null;
     var cBotArr = (st && st.curveBot) ? st.curveBot : null;
-    var useInstantModel = !freqs || !cTop
-      || (st && st.preset !== state.preset && !st.activeAppPkg)
-      || (isCustom && state.nodes.length > 0 && ((st && st.effectivePreset !== state.preset) || state.saveTimer || state.justSavedUntil > Date.now()));
+    var effBuiltIn = (!isCustom && st && st.activeAppPkg && st.activeAppTarget && !isCustomPreset(st.activeAppTarget) && st.activeAppTarget !== 'bypass')
+      ? st.activeAppTarget : state.preset;
+    var useInstantModel = !isCustom
+      || !freqs || !cTop
+      || (isCustom && state.nodes.length > 0);
     var asymOn = !st || (!st.externalRoute && st.asym !== false);
 
     var stockTop = stackOn ? getStockDense(state.refCurve, 'top') : null;
@@ -1092,7 +1094,7 @@
       ctx.beginPath();
       for (var b = 0; b < denseF.length; b++) {
         var bv = useInstantModel
-          ? (isCustom ? evalCustomNetDb(state.nodes, denseF[b], 2, st) : evalPresetNetDb(state.preset, denseF[b], 2, st))
+          ? (isCustom ? evalCustomNetDb(state.nodes, denseF[b], 2, st) : evalPresetNetDb(effBuiltIn, denseF[b], 2, st))
           : interpSample(freqs, cBotArr, denseF[b]);
         bv += (stockBot ? stockBot[b] : 0);
         var bx = xOf(denseF[b], g);
@@ -1108,7 +1110,7 @@
     ctx.beginPath();
     for (var m = 0; m < denseF.length; m++) {
       var mv = useInstantModel
-        ? (isCustom ? evalCustomNetDb(state.nodes, denseF[m], asymOn ? 1 : 0, st) : evalPresetNetDb(state.preset, denseF[m], asymOn ? 1 : 0, st))
+        ? (isCustom ? evalCustomNetDb(state.nodes, denseF[m], asymOn ? 1 : 0, st) : evalPresetNetDb(effBuiltIn, denseF[m], asymOn ? 1 : 0, st))
         : interpSample(freqs, cTop, denseF[m]);
       mv += (stockTop ? stockTop[m] : 0);
       var mx = xOf(denseF[m], g);

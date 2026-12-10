@@ -2236,6 +2236,7 @@ public class DynEqService {
         static final int SHELL_NOTIF_ID = 2030;
         static final int SYS_NOTIF_ID = 2031;
         static final String SYS_CHANNEL_ID = "op13_spkeq_status";
+        static final String MOD_ID = "spk_eq_master";
         static final String NOTIF_DEX_TMP = "/dev/op13_spkeq_notif.dex";
         // 96x96 纯白透明单色 5 段均衡器状态栏小图标（自适应深/浅色状态栏反色）
         static final String EQ_SMALL_B64 = ""
@@ -2295,6 +2296,42 @@ public class DynEqService {
             return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
         }
 
+        private static android.app.PendingIntent buildWebUiPendingIntent(String modId) {
+            try {
+                try { android.os.Looper.prepare(); } catch (Throwable ignored) {}
+                Class<?> atCls = Class.forName("android.app.ActivityThread");
+                Object at = atCls.getMethod("systemMain").invoke(null);
+                android.content.Context ctx =
+                        (android.content.Context) atCls.getMethod("getSystemContext").invoke(at);
+                if (ctx == null) return null;
+                PackageManager pm = ctx.getPackageManager();
+                Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("ksu://webui/" + modId));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                if (pm == null || pm.resolveActivity(intent, 0) == null) {
+                    String[][] fallbacks = {
+                        {"io.github.a13e300.ksuwebui", "io.github.a13e300.ksuwebui.WebUIActivity"},
+                        {"com.dergoogler.mmrl.wx", "com.dergoogler.mmrl.wx.ui.activity.webui.WebUIActivity"},
+                        {"me.bmax.apatch", "me.bmax.apatch.ui.WebUIActivity"},
+                        {"me.weishu.kernelsu", "me.weishu.kernelsu.ui.webui.WebUIActivity"},
+                    };
+                    for (String[] fb : fallbacks) {
+                        Intent cand = new Intent();
+                        cand.setClassName(fb[0], fb[1]);
+                        cand.putExtra("id", modId);
+                        cand.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        if (pm != null && pm.resolveActivity(cand, 0) != null) {
+                            intent = cand;
+                            break;
+                        }
+                    }
+                }
+                int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE;
+                return android.app.PendingIntent.getActivity(ctx, SYS_NOTIF_ID, intent, flags);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
         static boolean postNativeAsSystem(String title, String body) {
             try {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -2334,6 +2371,8 @@ public class DynEqService {
                 n.extras.putString("android.title", title);
                 n.extras.putString("android.text", body);
                 n.extras.putString("android.substName", "一加13 扬声器音效");
+                android.app.PendingIntent pi = buildWebUiPendingIntent(MOD_ID);
+                if (pi != null) n.contentIntent = pi;
 
                 nm.getClass().getMethod("enqueueNotificationWithTag",
                         String.class, String.class, String.class, int.class,
